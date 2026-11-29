@@ -1,9 +1,15 @@
-<!-- Source: docs/node-setup.md; SHA256: c09178060de5f4911ee3eb7cdd732eb414dce31c5acb1d2c70b1f15222f1cccc -->
+<!-- Source: docs/node-setup.md; SHA256: f8d1485fe7a4b0da0488d5997ba0547d95fa75f89a987ea47437a481ee3342d9 -->
 
 <a id="node-setup"></a>
 # إعداد العقد
 
-كيفية إعداد خادم Lustre كي يستطيع قارئ الملحق قراءته ([ADR 0009](../../../decisions/0009-read-nodes-through-a-forced-ssh-command.md)). لم يُنفذ شيء هنا على عقدة Lustre حقيقية بعد؛ الفحوص الحية في [#20](https://github.com/somethingwithproof/plugin_pfs/issues/20) و[خطة التجربة](../../../pilot-plan.md). تثبيت الملحق في Cacti موثّق في [operator-guide.md](operator-guide.md).
+كيفية إعداد عقدة تخزين كي يستطيع قارئ الملحق قراءتها ([ADR 0009](../../../decisions/0009-read-nodes-through-a-forced-ssh-command.md)). يقترن كل محرك خلفي بسكربت غلاف أمر مفروض ثابت بلا معاملات ضمن `node/` ويرفض أي خرج مؤطّر لمحرك خلفي آخر. لم يُنفذ شيء هنا على عنقود تخزين حقيقي بعد؛ الفحوص الحية في [#20](https://github.com/somethingwithproof/plugin_pfs/issues/20) و[#27](https://github.com/somethingwithproof/plugin_pfs/issues/27) و[#28](https://github.com/somethingwithproof/plugin_pfs/issues/28) و[خطة التجربة](../../../pilot-plan.md). تثبيت الملحق في Cacti موثّق في [operator-guide.md](operator-guide.md).
+
+| المحرك الخلفي | سكربت غلاف العقدة | التأطير المطلوب |
+|---|---|---|
+| `lustre` | [node/pfs-read.sh](../../../../node/pfs-read.sh) | `#pfs-read 1` ... `#pfs-read end` |
+| `gpfs` | [node/pfs-read-gpfs.sh](../../../../node/pfs-read-gpfs.sh) | `#pfs-gpfs 1` ... `#pfs-gpfs end` |
+| `beegfs` | [node/pfs-read-beegfs.sh](../../../../node/pfs-read-beegfs.sh) | `#pfs-beegfs 1` ... `#pfs-beegfs end` |
 
 <a id="on-each-lustre-server"></a>
 ## على كل خادم Lustre
@@ -54,6 +60,35 @@ ssh -F /dev/null -p <port> -i /etc/cacti/pfs/id_ed25519 -o UserKnownHostsFile=/e
 ```
 
 يجب ألا تكون الإجابة إلا خرج سكربت القراءة ذي العلامات (`#pfs-read 1` … `#pfs-read end`)، دون أي خرج للأمر المطلوب. أي شيء آخر يعني أن الأمر المفروض غير فعال؛ أصلحه قبل إضافة العقدة إلى السجل. تحقق من أن `PermitUserEnvironment` يساوي `no` وأن لا كتلة `Match` ولا `AuthorizedKeysCommand` تمنح الحساب مفتاحًا أو أمرًا آخر.
+
+<a id="on-each-ibm-storage-scale-gpfs-node"></a>
+## على كل عقدة IBM Storage Scale (GPFS)
+
+1. أنشئ حسابًا مخصصًا للقارئ، مثل `pfsread`.
+2. ثبّت [node/pfs-read-gpfs.sh](../../../../node/pfs-read-gpfs.sh) في `/usr/local/libexec/pfs-read-gpfs.sh` بملكية root ووضع 0755. لا يقبل معاملات، ويتجاهل `SSH_ORIGINAL_COMMAND`، ولا يشغّل إلا أوامر للقراءة فقط: `mmpmon -p -s` (`fs_io_s` و`io_s` فقط، دون `reset` أو `vio_s_reset` مطلقًا)، و`mmdf <fs> -Y` الاختياري، و`mmdiag --version`، مع تقييد حجم الأقسام والحجم الإجمالي للخرج.
+3. اضبط الأمر المفروض في `~pfsread/.ssh/authorized_keys`:
+
+   ```
+   restrict,command="/usr/local/libexec/pfs-read-gpfs.sh" ssh-ed25519 AAAA... cacti-pfs
+   ```
+
+4. **قاعدة `mmdf` على عقدة واحدة:** وفق إرشادات IBM ([بحث mmpmon](../../../research/mmpmon.md))، فعّل `COLLECT_MMDF=1` على عقدة جمع واحدة مخصصة لكل نظام ملفات واضبط `COLLECT_MMDF=0` على سائر العقد كي تملك أهداف السعة `mmdf` (`<fs>-OST<nnnn>` و`<fs>-MDT<nnnn>`) مصدرًا موثوقًا واحدًا بينما تواصل كل عقدة الإبلاغ عن عدادات `mmpmon` المستقلة الخاصة بها.
+5. **حدود الصلاحيات:** يتطلب `mmpmon` صلاحية root على عقدة GPFS؛ ولا يحتفظ مستطلع Cacti ببيانات اعتماد root مطلقًا. غلّف `mmpmon` محليًا عبر قاعدة sudoers مقيدة مملوكة لـroot أو خدمة جمع محلية تغذي الأمر المفروض.
+6. **عقد التأطير (`lib/GpfsBackend.php`):** يجب أن يبدأ الخرج بـ`#pfs-gpfs 1` وينتهي بـ`#pfs-gpfs end`. الأقسام المدعومة هي `== version` و`== mmpmon_fs_io_s` و`== mmpmon_io_s` و`== mmdf` و`== waiters` و`== nsd_stats` و`== rpc_latency`.
+
+<a id="on-each-beegfs-management-or-server-node"></a>
+## على كل عقدة إدارة أو خادم BeeGFS
+
+1. أنشئ حسابًا مخصصًا غير ذي امتيازات للقارئ، مثل `pfsread`.
+2. ثبّت [node/pfs-read-beegfs.sh](../../../../node/pfs-read-beegfs.sh) في `/usr/local/libexec/pfs-read-beegfs.sh` بملكية root ووضع 0755، واضبط `BEEGFS_FS_NAME` داخل السكربت المملوك لـroot على اسم نظام الملفات المسجّل (1–8 أحرف مطابقة لـ`[A-Za-z0-9_-]`).
+3. اضبط الأمر المفروض في `~pfsread/.ssh/authorized_keys`:
+
+   ```
+   restrict,command="/usr/local/libexec/pfs-read-beegfs.sh" ssh-ed25519 AAAA... cacti-pfs
+   ```
+
+4. **خيارات مسار القراءة:** يستعلم الغلاف بوضع القراءة فقط عبر `beegfs target list` (BeeGFS 8.x) أو `beegfs-ctl --listtargets --spaceinfo --state` (BeeGFS 7.4). ويمكن للمواقع التي تشغّل `beegfs-mon` استخدام مصدّر محلي مملوك لـroot لكتابة ملف مؤطّر مسبقًا `#pfs-beegfs 1` ... `#pfs-beegfs end` وتوجيه `SNAPSHOT_FILE` إلى ذلك الملف العادي (تُرفض الروابط الرمزية).
+5. **عقد التأطير (`lib/BeegfsBackend.php`):** يجب أن يبدأ الخرج بـ`#pfs-beegfs 1` وينتهي بـ`#pfs-beegfs end`. الأقسام المدعومة هي `== version` و`== storage_targets` و`== meta_targets` و`== rpc_latency`. تستخدم أسطر الأهداف `target fs=<name> id=<int> reachability=online|probably-offline|offline consistency=GOOD|NEEDS_RESYNC|BAD disk_space_total=<bytes> disk_space_free=<bytes> inodes_total=<n> inodes_free=<n>` مع حقول قياس اختيارية لكل فترة.
 
 <a id="on-each-cacti-poller-that-reads-nodes"></a>
 ## على كل مستطلع Cacti يقرأ العقد

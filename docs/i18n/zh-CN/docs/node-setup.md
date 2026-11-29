@@ -1,9 +1,15 @@
-<!-- Source: docs/node-setup.md; SHA256: c09178060de5f4911ee3eb7cdd732eb414dce31c5acb1d2c70b1f15222f1cccc -->
+<!-- Source: docs/node-setup.md; SHA256: f8d1485fe7a4b0da0488d5997ba0547d95fa75f89a987ea47437a481ee3342d9 -->
 
 <a id="node-setup"></a>
 # 节点设置
 
-本页说明如何准备 Lustre 服务器，让插件的读取器可以读取（[ADR 0009](../../../decisions/0009-read-nodes-through-a-forced-ssh-command.md)）。这里的内容尚未在真实 Lustre 节点上运行；实测见 [#20](https://github.com/somethingwithproof/plugin_pfs/issues/20) 和[试点计划](../../../pilot-plan.md)。在 Cacti 中安装插件见 [operator-guide.md](operator-guide.md)。
+本页说明如何准备存储节点，让插件的读取器可以读取（[ADR 0009](../../../decisions/0009-read-nodes-through-a-forced-ssh-command.md)）。每个后端都配套 `node/` 下各自固定的无参数强制命令包装脚本，并拒绝其他后端的边界标记输出。这里的内容尚未在真实存储集群上运行；实测见 [#20](https://github.com/somethingwithproof/plugin_pfs/issues/20)、[#27](https://github.com/somethingwithproof/plugin_pfs/issues/27)、[#28](https://github.com/somethingwithproof/plugin_pfs/issues/28) 和[试点计划](../../../pilot-plan.md)。在 Cacti 中安装插件见 [operator-guide.md](operator-guide.md)。
+
+| 后端 | 节点包装脚本 | 所需边界标记 |
+|---|---|---|
+| `lustre` | [node/pfs-read.sh](../../../../node/pfs-read.sh) | `#pfs-read 1` ... `#pfs-read end` |
+| `gpfs` | [node/pfs-read-gpfs.sh](../../../../node/pfs-read-gpfs.sh) | `#pfs-gpfs 1` ... `#pfs-gpfs end` |
+| `beegfs` | [node/pfs-read-beegfs.sh](../../../../node/pfs-read-beegfs.sh) | `#pfs-beegfs 1` ... `#pfs-beegfs end` |
 
 <a id="on-each-lustre-server"></a>
 ## 在每台 Lustre 服务器上
@@ -54,6 +60,35 @@ ssh -F /dev/null -p <port> -i /etc/cacti/pfs/id_ed25519 -o UserKnownHostsFile=/e
 ```
 
 响应必须仅为读取脚本带边界标记的输出（`#pfs-read 1` … `#pfs-read end`），不能含所请求命令的任何输出。其他内容表示强制命令未生效；在将节点添加到注册表前修复。检查 `PermitUserEnvironment` 为 `no`，并且没有 `Match` 块或 `AuthorizedKeysCommand` 给账户其他密钥或命令。
+
+<a id="on-each-ibm-storage-scale-gpfs-node"></a>
+## 在每台 IBM Storage Scale (GPFS) 节点上
+
+1. 为读取器创建专用账户，例如 `pfsread`。
+2. 将 [node/pfs-read-gpfs.sh](../../../../node/pfs-read-gpfs.sh) 安装为 `/usr/local/libexec/pfs-read-gpfs.sh`，所有者为 root，权限为 0755。它不接受参数，忽略 `SSH_ORIGINAL_COMMAND`，仅运行只读 `mmpmon -p -s`（仅 `fs_io_s` 和 `io_s`，绝不执行 `reset` 或 `vio_s_reset`）、可选的 `mmdf <fs> -Y` 和 `mmdiag --version`，并限制分段和总输出大小。
+3. 在 `~pfsread/.ssh/authorized_keys` 中配置强制命令：
+
+   ```
+   restrict,command="/usr/local/libexec/pfs-read-gpfs.sh" ssh-ed25519 AAAA... cacti-pfs
+   ```
+
+4. **单节点 `mmdf` 规则：** 遵循 IBM 建议（[mmpmon 调研](../../../research/mmpmon.md)），每个文件系统仅在一个指定的采集节点上启用 `COLLECT_MMDF=1`，其他节点设为 `COLLECT_MMDF=0`，以确保 `mmdf` 容量目标（`<fs>-OST<nnnn>`、`<fs>-MDT<nnnn>`）拥有单一权威来源，同时各节点仍独立上报每节点 `mmpmon` 计数器。
+5. **权限边界：** `mmpmon` 在 GPFS 节点上需要 root 权限；Cacti 轮询器绝不持有 root 凭据。请通过受限的 root 所有 sudoers 规则或本地采集服务在节点本地封装 `mmpmon`。
+6. **边界标记契约（`lib/GpfsBackend.php`）：** 输出必须以 `#pfs-gpfs 1` 开头并以 `#pfs-gpfs end` 结尾。支持的分段为 `== version`、`== mmpmon_fs_io_s`、`== mmpmon_io_s`、`== mmdf`、`== waiters`、`== nsd_stats` 和 `== rpc_latency`。
+
+<a id="on-each-beegfs-management-or-server-node"></a>
+## 在每台 BeeGFS 管理或服务器节点上
+
+1. 为读取器创建专用的非特权账户，例如 `pfsread`。
+2. 将 [node/pfs-read-beegfs.sh](../../../../node/pfs-read-beegfs.sh) 安装为 `/usr/local/libexec/pfs-read-beegfs.sh`，所有者为 root，权限为 0755，并在该 root 所有的脚本中将 `BEEGFS_FS_NAME` 设为已注册的文件系统名称（1–8 个字符，匹配 `[A-Za-z0-9_-]`）。
+3. 在 `~pfsread/.ssh/authorized_keys` 中配置强制命令：
+
+   ```
+   restrict,command="/usr/local/libexec/pfs-read-beegfs.sh" ssh-ed25519 AAAA... cacti-pfs
+   ```
+
+4. **读取路径选项：** 包装脚本调用只读 `beegfs target list`（BeeGFS 8.x）或 `beegfs-ctl --listtargets --spaceinfo --state`（BeeGFS 7.4）。运行 `beegfs-mon` 的站点也可由本地 root 所有的导出器写入预封装的 `#pfs-beegfs 1` ... `#pfs-beegfs end` 文件，并将 `SNAPSHOT_FILE` 指向该普通文件（拒绝符号链接）。
+5. **边界标记契约（`lib/BeegfsBackend.php`）：** 输出必须以 `#pfs-beegfs 1` 开头并以 `#pfs-beegfs end` 结尾。支持的分段为 `== version`、`== storage_targets`、`== meta_targets` 和 `== rpc_latency`。目标行使用 `target fs=<name> id=<int> reachability=online|probably-offline|offline consistency=GOOD|NEEDS_RESYNC|BAD disk_space_total=<bytes> disk_space_free=<bytes> inodes_total=<n> inodes_free=<n>` 及可选的每间隔仪表字段。
 
 <a id="on-each-cacti-poller-that-reads-nodes"></a>
 ## 在每个读取节点的 Cacti 轮询器上
