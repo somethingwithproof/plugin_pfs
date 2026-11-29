@@ -17,10 +17,14 @@
  * more details.
  */
 
+use Somethingwithproof\Pfs\AdminState;
 use Somethingwithproof\Pfs\Condition;
 use Somethingwithproof\Pfs\Continuity;
+use Somethingwithproof\Pfs\Filesystem;
 use Somethingwithproof\Pfs\GpfsBackend;
+use Somethingwithproof\Pfs\InventoryReconciler;
 use Somethingwithproof\Pfs\Observation;
+use Somethingwithproof\Pfs\Presence;
 use Somethingwithproof\Pfs\ResetDetector;
 use Somethingwithproof\Pfs\TargetType;
 use Somethingwithproof\Pfs\ValueKind;
@@ -78,10 +82,7 @@ it('parses GPFS mmpmon fs_io_s, mmdf capacity, and waiter summaries into unified
 	$ost0 = $report->targets['gpfs01-OST0000'];
 	expect($ost0->id->type)->toBe(TargetType::Ost)
 		->and($ost0->condition)->toBe(Condition::InService)
-		->and($ost0->values['read_bytes'])->toBe(104857600.0)
-		->and($ost0->values['write_bytes'])->toBe(52428800.0)
-		->and($ost0->values['read_ops'])->toBe(4000.0)
-		->and($ost0->values['write_ops'])->toBe(2000.0)
+		->and($ost0->values['read_bytes'])->toBeNull()
 		->and($ost0->values['kbytes_total'])->toBe(1000000.0)
 		->and($ost0->values['kbytes_avail'])->toBe(200000.0)
 		->and($ost0->values['waiters_count'])->toBe(2.0)
@@ -94,11 +95,79 @@ it('parses GPFS mmpmon fs_io_s, mmdf capacity, and waiter summaries into unified
 
 	$mdt0 = $report->targets['gpfs01-MDT0000'];
 	expect($mdt0->id->type)->toBe(TargetType::Mdt)
-		->and($mdt0->values['md_open'])->toBe(1200.0)
-		->and($mdt0->values['md_close'])->toBe(1150.0)
-		->and($mdt0->values['md_readdir'])->toBe(300.0)
-		->and($mdt0->values['md_inode_upd'])->toBe(900.0)
+		->and($mdt0->values['md_open'])->toBeNull()
 		->and($mdt0->values['files_total'])->toBe(10000000.0);
+
+	expect($report->nodeIo)->not->toBeNull()
+		->and($report->nodeIo->nodeName)->toBe('nsd01')
+		->and($report->nodeIo->nodeTotals)->toBeNull();
+
+	$fsIo = $report->nodeIo->forFilesystem('gpfs01');
+	expect($fsIo)->not->toBeNull()
+		->and($fsIo['read_bytes'])->toBe(104857600.0)
+		->and($fsIo['write_bytes'])->toBe(52428800.0)
+		->and($fsIo['read_ops'])->toBe(4000.0)
+		->and($fsIo['write_ops'])->toBe(2000.0)
+		->and($fsIo['md_open'])->toBe(1200.0)
+		->and($fsIo['md_close'])->toBe(1150.0)
+		->and($fsIo['md_readdir'])->toBe(300.0)
+		->and($fsIo['md_inode_upd'])->toBe(900.0);
+});
+
+it('parses native mmpmon io_s records through a node-scoped path without requiring _fs_', function () {
+	$fixture = implode("\n", [
+		GpfsBackend::PROTOCOL,
+		'== mmpmon_io_s',
+		'_io_s_ _n_ 10.20.0.12 _nn_ nsd02 _rc_ 0 _t_ 1760000000 _tu_ 123456 _br_ 204800 _bw_ 102400 _oc_ 50 _cc_ 45 _rdc_ 200 _wc_ 100 _dir_ 12 _iu_ 30',
+		GpfsBackend::END,
+	]) . "\n";
+
+	$report = (new GpfsBackend())->parse($fixture);
+
+	expect($report->usable())->toBeTrue()
+		->and($report->partial)->toBeFalse()
+		->and($report->rejectedNames)->toBe(0)
+		->and($report->targets)->toBe([])
+		->and($report->nodeIo)->not->toBeNull()
+		->and($report->nodeIo->nodeName)->toBe('nsd02')
+		->and($report->nodeIo->filesystems)->toBe([])
+		->and($report->nodeIo->nodeTotals['read_bytes'])->toBe(204800.0)
+		->and($report->nodeIo->nodeTotals['write_bytes'])->toBe(102400.0)
+		->and($report->nodeIo->nodeTotals['read_ops'])->toBe(200.0)
+		->and($report->nodeIo->nodeTotals['write_ops'])->toBe(100.0)
+		->and($report->nodeIo->nodeTotals['md_open'])->toBe(50.0)
+		->and($report->nodeIo->nodeTotals['md_close'])->toBe(45.0)
+		->and($report->nodeIo->nodeTotals['md_readdir'])->toBe(12.0)
+		->and($report->nodeIo->nodeTotals['md_inode_upd'])->toBe(30.0);
+});
+
+it('keeps node-local mmpmon counters from causing conflicts across GPFS nodes during reconciliation', function () {
+	$backend = new GpfsBackend();
+	$node1   = $backend->parse(implode("\n", [
+		GpfsBackend::PROTOCOL,
+		'== mmpmon_fs_io_s',
+		'_fs_io_s_ _n_ 10.20.0.10 _nn_ nsd01 _rc_ 0 _t_ 1760000000 _tu_ 1 _cl_ prod _fs_ gpfs01 _d_ 4 _br_ 1000 _bw_ 500 _oc_ 10 _cc_ 9 _rdc_ 20 _wc_ 10 _dir_ 3 _iu_ 4',
+		'== mmdf',
+		'pool fs=gpfs01 type=ost index=0 kbytes_total=1000000 kbytes_free=250000 kbytes_avail=250000 state=up',
+		'pool fs=gpfs01 type=mdt index=0 kbytes_total=200000 kbytes_free=120000 kbytes_avail=120000 files_total=5000 files_free=4000 state=up',
+		GpfsBackend::END,
+	]) . "\n");
+	$node2 = $backend->parse(implode("\n", [
+		GpfsBackend::PROTOCOL,
+		'== mmpmon_fs_io_s',
+		'_fs_io_s_ _n_ 10.20.0.11 _nn_ nsd02 _rc_ 0 _t_ 1760000000 _tu_ 2 _cl_ prod _fs_ gpfs01 _d_ 4 _br_ 8000 _bw_ 4000 _oc_ 70 _cc_ 65 _rdc_ 90 _wc_ 50 _dir_ 8 _iu_ 15',
+		GpfsBackend::END,
+	]) . "\n");
+
+	$fs   = new Filesystem(1, 'gpfs01', 'gpfs', 1, 300, AdminState::Enabled);
+	$plan = InventoryReconciler::reconcile($fs, [1 => $node1, 2 => $node2], []);
+
+	expect($plan->updates['gpfs01-OST0000']->presence)->toBe(Presence::Present)
+		->and($plan->updates['gpfs01-OST0000']->sourceNodeId)->toBe(1)
+		->and($plan->updates['gpfs01-MDT0000']->presence)->toBe(Presence::Present)
+		->and($plan->updates['gpfs01-MDT0000']->sourceNodeId)->toBe(1)
+		->and($node1->nodeIo->forFilesystem('gpfs01')['read_bytes'])->toBe(1000.0)
+		->and($node2->nodeIo->forFilesystem('gpfs01')['read_bytes'])->toBe(8000.0);
 });
 
 it('escalates target condition to Degraded when waiter max_sec reaches 30 seconds', function () {

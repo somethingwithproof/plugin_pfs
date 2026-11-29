@@ -66,9 +66,11 @@ jobs:
         for f in *.php include/*.php locales/*.php scripts/*.php tests/bin/*.php; do
           php -l "$f"
         done
-        # The node read script runs under whatever /bin/sh a node has.
-        sh -n node/pfs-read.sh
-        dash -n node/pfs-read.sh
+        # The node read scripts run under whatever /bin/sh a node has.
+        for s in node/pfs-read*.sh; do
+          sh -n "$s"
+          dash -n "$s"
+        done
 
   integration-test:
     name: PHP ${{ matrix.php }} on Cacti ${{ matrix.cacti }}

@@ -1,9 +1,15 @@
-<!-- Source: docs/node-setup.md; SHA256: c09178060de5f4911ee3eb7cdd732eb414dce31c5acb1d2c70b1f15222f1cccc -->
+<!-- Source: docs/node-setup.md; SHA256: f8d1485fe7a4b0da0488d5997ba0547d95fa75f89a987ea47437a481ee3342d9 -->
 
 <a id="node-setup"></a>
 # Configuración de nodos
 
-Cómo preparar un servidor Lustre para que el lector del plugin pueda leerlo ([ADR 0009](../../../decisions/0009-read-nodes-through-a-forced-ssh-command.md)). Nada de esto se ha ejecutado aún en un nodo Lustre real; las comprobaciones reales están en [#20](https://github.com/somethingwithproof/plugin_pfs/issues/20) y el [plan piloto](../../../pilot-plan.md). La instalación en Cacti está en [operator-guide.md](operator-guide.md).
+Cómo preparar un nodo de almacenamiento para que el lector del plugin pueda leerlo ([ADR 0009](../../../decisions/0009-read-nodes-through-a-forced-ssh-command.md)). Cada backend se empareja con su propio envoltorio fijo de comando forzado sin argumentos bajo `node/` y rechaza salidas delimitadas de cualquier otro backend. Nada de esto se ha ejecutado aún en un clúster de almacenamiento real; las comprobaciones reales están en [#20](https://github.com/somethingwithproof/plugin_pfs/issues/20), [#27](https://github.com/somethingwithproof/plugin_pfs/issues/27), [#28](https://github.com/somethingwithproof/plugin_pfs/issues/28) y el [plan piloto](../../../pilot-plan.md). La instalación en Cacti está en [operator-guide.md](operator-guide.md).
+
+| Backend | Script envoltorio del nodo | Delimitación requerida |
+|---|---|---|
+| `lustre` | [node/pfs-read.sh](../../../../node/pfs-read.sh) | `#pfs-read 1` ... `#pfs-read end` |
+| `gpfs` | [node/pfs-read-gpfs.sh](../../../../node/pfs-read-gpfs.sh) | `#pfs-gpfs 1` ... `#pfs-gpfs end` |
+| `beegfs` | [node/pfs-read-beegfs.sh](../../../../node/pfs-read-beegfs.sh) | `#pfs-beegfs 1` ... `#pfs-beegfs end` |
 
 <a id="on-each-lustre-server"></a>
 ## En cada servidor Lustre
@@ -54,6 +60,35 @@ ssh -F /dev/null -p <port> -i /etc/cacti/pfs/id_ed25519 -o UserKnownHostsFile=/e
 ```
 
 La respuesta debe ser exclusivamente la salida delimitada del script (`#pfs-read 1` … `#pfs-read end`), sin salida del comando solicitado. Cualquier otra cosa indica que el comando forzado no está activo; corríjalo antes de añadir el nodo al registro. Compruebe que `PermitUserEnvironment` sea `no` y que ningún bloque `Match` ni `AuthorizedKeysCommand` dé otra clave o comando a la cuenta.
+
+<a id="on-each-ibm-storage-scale-gpfs-node"></a>
+## En cada nodo de IBM Storage Scale (GPFS)
+
+1. Cree una cuenta dedicada para el lector, por ejemplo `pfsread`.
+2. Instale [node/pfs-read-gpfs.sh](../../../../node/pfs-read-gpfs.sh) como `/usr/local/libexec/pfs-read-gpfs.sh`, propiedad de root y modo 0755. No acepta argumentos, ignora `SSH_ORIGINAL_COMMAND`, ejecuta solo `mmpmon -p -s` de solo lectura (`fs_io_s` e `io_s`, nunca `reset` ni `vio_s_reset`), `mmdf <fs> -Y` opcional y `mmdiag --version`, y acota el tamaño por sección y total.
+3. Configure el comando forzado en `~pfsread/.ssh/authorized_keys`:
+
+   ```
+   restrict,command="/usr/local/libexec/pfs-read-gpfs.sh" ssh-ed25519 AAAA... cacti-pfs
+   ```
+
+4. **Regla de `mmdf` en un único nodo:** Siguiendo las directrices de IBM ([investigación sobre mmpmon](../../../research/mmpmon.md)), habilite `COLLECT_MMDF=1` solo en un nodo recopilador designado por sistema de archivos y establezca `COLLECT_MMDF=0` en los demás nodos para que los destinos de capacidad `mmdf` (`<fs>-OST<nnnn>`, `<fs>-MDT<nnnn>`) tengan una única fuente autorizada mientras cada nodo sigue notificando sus contadores `mmpmon` independientes.
+5. **Límite de privilegios:** `mmpmon` requiere root en el nodo GPFS; el sondeador de Cacti nunca posee credenciales de root. Envuelva `mmpmon` localmente mediante una regla sudoers restringida propiedad de root o un servicio recopilador local que alimente el comando forzado.
+6. **Contrato de delimitación (`lib/GpfsBackend.php`):** La salida debe comenzar con `#pfs-gpfs 1` y terminar con `#pfs-gpfs end`. Las secciones admitidas son `== version`, `== mmpmon_fs_io_s`, `== mmpmon_io_s`, `== mmdf`, `== waiters`, `== nsd_stats` y `== rpc_latency`.
+
+<a id="on-each-beegfs-management-or-server-node"></a>
+## En cada nodo servidor o de gestión de BeeGFS
+
+1. Cree una cuenta dedicada sin privilegios para el lector, por ejemplo `pfsread`.
+2. Instale [node/pfs-read-beegfs.sh](../../../../node/pfs-read-beegfs.sh) como `/usr/local/libexec/pfs-read-beegfs.sh`, propiedad de root y modo 0755, y ajuste `BEEGFS_FS_NAME` dentro del script propiedad de root al nombre de sistema de archivos registrado (de 1 a 8 caracteres que coincidan con `[A-Za-z0-9_-]`).
+3. Configure el comando forzado en `~pfsread/.ssh/authorized_keys`:
+
+   ```
+   restrict,command="/usr/local/libexec/pfs-read-beegfs.sh" ssh-ed25519 AAAA... cacti-pfs
+   ```
+
+4. **Opciones de lectura:** El envoltorio consulta en modo solo lectura `beegfs target list` (BeeGFS 8.x) o `beegfs-ctl --listtargets --spaceinfo --state` (BeeGFS 7.4). Los sitios que ejecutan `beegfs-mon` pueden, como alternativa, hacer que un exportador local propiedad de root escriba un archivo predelimitado `#pfs-beegfs 1` ... `#pfs-beegfs end` y apuntar `SNAPSHOT_FILE` a ese archivo regular (se rechazan los enlaces simbólicos).
+5. **Contrato de delimitación (`lib/BeegfsBackend.php`):** La salida debe comenzar con `#pfs-beegfs 1` y terminar con `#pfs-beegfs end`. Las secciones admitidas son `== version`, `== storage_targets`, `== meta_targets` y `== rpc_latency`. Las líneas de destino utilizan `target fs=<name> id=<int> reachability=online|probably-offline|offline consistency=GOOD|NEEDS_RESYNC|BAD disk_space_total=<bytes> disk_space_free=<bytes> inodes_total=<n> inodes_free=<n>` con campos de medidor por intervalo opcionales.
 
 <a id="on-each-cacti-poller-that-reads-nodes"></a>
 ## En cada sondeador Cacti que lea nodos

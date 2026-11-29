@@ -447,6 +447,7 @@ final class FramedReportParser {
 	 * @param \Closure(list<string>): ?string                                                                                                                                                                        $parseVersion
 	 * @param ?RpcLatencyMetrics                                                                                                                                                                                     $rpcLatency
 	 * @param ?\Closure(array<string, TargetReport>): ?StallMetrics                                                                                                                                                  $buildStalls
+	 * @param ?\Closure(): ?NodeIoMetrics                                                                                                                                                                            $buildNodeIo
 	 *
 	 * @return NodeReport
 	 */
@@ -460,6 +461,7 @@ final class FramedReportParser {
 		\Closure $parseVersion,
 		?RpcLatencyMetrics $rpcLatency = null,
 		?\Closure $buildStalls = null,
+		?\Closure $buildNodeIo = null,
 	): NodeReport {
 		$parsed = self::parse($output, $header, $footer, $maxSections);
 
@@ -498,6 +500,12 @@ final class FramedReportParser {
 			$recovery = null;
 		}
 
-		return new NodeReport(true, true, $partial, $version, $reports, $rejected, $unexpected, $latency, $stalls, $recovery);
+		$nodeIo = $buildNodeIo !== null ? $buildNodeIo() : null;
+
+		if ($nodeIo !== null && $nodeIo->isEmpty()) {
+			$nodeIo = null;
+		}
+
+		return new NodeReport(true, true, $partial, $version, $reports, $rejected, $unexpected, $latency, $stalls, $recovery, $nodeIo);
 	}
 }

@@ -230,6 +230,7 @@ final class EcosystemIntegration {
 
 					$nodeHealth  = $this->nodeHealth->all();
 					$nodesFailed = 0;
+					$failedByFs  = [];
 
 					foreach ($this->nodes->all() as $node) {
 						if (!isset($allowedId[$node->filesystemId]) || !$node->enabled()) {
@@ -240,12 +241,14 @@ final class EcosystemIntegration {
 
 						if ($h !== null && $h->outcome === Collection::Failed) {
 							$nodesFailed++;
+							$failedByFs[$node->filesystemId] = ($failedByFs[$node->filesystemId] ?? 0) + 1;
 						}
 					}
 
 					$inMaint    = 0;
 					$imbalanced = 0;
-					$critical   = $nodesFailed > 0;
+					$critical   = false;
+					$warning    = false;
 
 					foreach ($permitted as $fs) {
 						$maint = ($this->inMaintenance !== null && $fs->hostId > 0) ? ($this->inMaintenance)($fs->hostId) : null;
@@ -260,12 +263,16 @@ final class EcosystemIntegration {
 							$imbalanced++;
 						}
 
-						if ($fs->enabled() && $maint !== true && $analysis['severity'] === 'critical') {
-							$critical = true;
+						if ($fs->enabled() && $maint !== true) {
+							if ($analysis['severity'] === 'critical' || ($failedByFs[$fs->id] ?? 0) > 0) {
+								$critical = true;
+							} elseif ($analysis['severity'] === 'warning') {
+								$warning = true;
+							}
 						}
 					}
 
-					$status = $critical ? 'degraded' : ($imbalanced > 0 ? 'warning' : 'ok');
+					$status = $critical ? 'degraded' : ($warning ? 'warning' : 'ok');
 
 					return [
 						'status'                   => $status,
@@ -699,7 +706,21 @@ final class EcosystemIntegration {
 	 */
 	public function handleRemoteAgent(string $action, int $pollerId = 0): ?array {
 		if ($action === 'pfs_health') {
-			return $this->casc()->health();
+			$report = $this->casc()->health();
+
+			if ($pollerId < 1) {
+				return $report;
+			}
+
+			return [
+				'plugin'      => $report['plugin'],
+				'poller_id'   => $pollerId,
+				'checked_at'  => $report['checked_at'],
+				'filesystems' => array_values(array_filter(
+					$report['filesystems'],
+					static fn (array $row): bool => ($row['poller_id'] ?? 0) === $pollerId,
+				)),
+			];
 		}
 
 		if ($action === 'pfs_inventory') {
@@ -771,7 +792,7 @@ final class EcosystemIntegration {
 			$sumTargets[] = new SummaryTarget($target->targetId, $target->review, $target->presence, $target->condition, $obs[$target->id] ?? []);
 		}
 
-		return ImbalanceAnalyzer::analyze($sumTargets, $fs->interval);
+		return ImbalanceAnalyzer::analyze($sumTargets, $fs->interval, TopKTracker::DEFAULT_K, $this->clock->now());
 	}
 
 	/**

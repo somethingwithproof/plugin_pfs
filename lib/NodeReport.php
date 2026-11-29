@@ -42,6 +42,7 @@ final readonly class NodeReport {
 	 * @param ?RpcLatencyMetrics         $rpcLatency         optional bounded RPC latency histograms (read/write/metadata)
 	 * @param ?StallMetrics              $stalls             optional backend-specific stall counters
 	 * @param ?RecoveryMetrics           $recovery           optional aggregated recovery and client eviction counters
+	 * @param ?NodeIoMetrics             $nodeIo             optional node-local I/O counters separate from shared targets
 	 */
 	public function __construct(
 		public bool $framed,
@@ -54,6 +55,7 @@ final readonly class NodeReport {
 		public ?RpcLatencyMetrics $rpcLatency = null,
 		public ?StallMetrics $stalls = null,
 		public ?RecoveryMetrics $recovery = null,
+		public ?NodeIoMetrics $nodeIo = null,
 	) {
 	}
 

@@ -1,6 +1,12 @@
 # Node setup
 
-How a Lustre server is prepared so that the plugin's reader can read it ([ADR 0009](decisions/0009-read-nodes-through-a-forced-ssh-command.md)). Nothing here has run on a real Lustre node yet; the live checks are in [#20](https://github.com/somethingwithproof/plugin_pfs/issues/20) and the pilot plan ([pilot-plan.md](pilot-plan.md)). Installing the plugin in Cacti is in [operator-guide.md](operator-guide.md).
+How a storage node is prepared so that the plugin's reader can read it ([ADR 0009](decisions/0009-read-nodes-through-a-forced-ssh-command.md)). Each backend pairs with its own fixed, argument-free forced-command wrapper under `node/` and rejects output framed for any other backend. Nothing here has run on a real storage cluster yet; live checks are tracked in [#20](https://github.com/somethingwithproof/plugin_pfs/issues/20), [#27](https://github.com/somethingwithproof/plugin_pfs/issues/27), [#28](https://github.com/somethingwithproof/plugin_pfs/issues/28), and the pilot plan ([pilot-plan.md](pilot-plan.md)). Installing the plugin in Cacti is in [operator-guide.md](operator-guide.md).
+
+| Backend | Node wrapper script | Required framing |
+|---|---|---|
+| `lustre` | [node/pfs-read.sh](../node/pfs-read.sh) | `#pfs-read 1` ... `#pfs-read end` |
+| `gpfs` | [node/pfs-read-gpfs.sh](../node/pfs-read-gpfs.sh) | `#pfs-gpfs 1` ... `#pfs-gpfs end` |
+| `beegfs` | [node/pfs-read-beegfs.sh](../node/pfs-read-beegfs.sh) | `#pfs-beegfs 1` ... `#pfs-beegfs end` |
 
 ## On each Lustre server
 
@@ -48,6 +54,33 @@ ssh -F /dev/null -p <port> -i /etc/cacti/pfs/id_ed25519 -o UserKnownHostsFile=/e
 ```
 
 The answer must be the framed output of the read script (`#pfs-read 1` ... `#pfs-read end`) and nothing from the requested command. Anything else means the forced command is not in effect; fix it before adding the node to the registry. Check that `PermitUserEnvironment` is `no` and that no `Match` block or `AuthorizedKeysCommand` gives the account another key or command.
+
+## On each IBM Storage Scale (GPFS) node
+
+1. Create a dedicated account for the reader, for example `pfsread`.
+2. Install [node/pfs-read-gpfs.sh](../node/pfs-read-gpfs.sh) as `/usr/local/libexec/pfs-read-gpfs.sh`, owned by root and mode 0755. It takes no arguments, ignores `SSH_ORIGINAL_COMMAND`, runs only read-only `mmpmon -p -s` (`fs_io_s` and `io_s`, never `reset` or `vio_s_reset`), optional `mmdf <fs> -Y`, and `mmdiag --version`, and bounds section and total output.
+3. Configure the forced command in `~pfsread/.ssh/authorized_keys`:
+
+   ```
+   restrict,command="/usr/local/libexec/pfs-read-gpfs.sh" ssh-ed25519 AAAA... cacti-pfs
+   ```
+
+4. **Single-node `mmdf` rule:** Per IBM guidance ([mmpmon research](research/mmpmon.md)), enable `COLLECT_MMDF=1` on only one designated collector node per filesystem and set `COLLECT_MMDF=0` on all other nodes so `mmdf` capacity targets (`<fs>-OST<nnnn>`, `<fs>-MDT<nnnn>`) have a single authoritative source while every node still reports independent per-node `mmpmon` counters.
+5. **Privilege boundary:** `mmpmon` requires root on the GPFS node; the Cacti poller never holds root credentials. Wrap `mmpmon` locally via a narrow root-owned sudoers rule or local collector service feeding the forced command.
+6. **Framing contract (`lib/GpfsBackend.php`):** Output must start with `#pfs-gpfs 1` and end with `#pfs-gpfs end`. Supported sections are `== version`, `== mmpmon_fs_io_s`, `== mmpmon_io_s`, `== mmdf`, `== waiters`, `== nsd_stats`, and `== rpc_latency`.
+
+## On each BeeGFS management or server node
+
+1. Create a dedicated unprivileged account for the reader, for example `pfsread`.
+2. Install [node/pfs-read-beegfs.sh](../node/pfs-read-beegfs.sh) as `/usr/local/libexec/pfs-read-beegfs.sh`, owned by root and mode 0755, and set `BEEGFS_FS_NAME` inside the root-owned script to the registered filesystem name (1–8 characters matching `[A-Za-z0-9_-]`).
+3. Configure the forced command in `~pfsread/.ssh/authorized_keys`:
+
+   ```
+   restrict,command="/usr/local/libexec/pfs-read-beegfs.sh" ssh-ed25519 AAAA... cacti-pfs
+   ```
+
+4. **Read path options:** The wrapper queries read-only `beegfs target list` (BeeGFS 8.x) or `beegfs-ctl --listtargets --spaceinfo --state` (BeeGFS 7.4). Sites running `beegfs-mon` can alternatively have a local root-owned exporter write a pre-framed `#pfs-beegfs 1` ... `#pfs-beegfs end` file and point `SNAPSHOT_FILE` at that regular file (symlinks are refused).
+5. **Framing contract (`lib/BeegfsBackend.php`):** Output must start with `#pfs-beegfs 1` and end with `#pfs-beegfs end`. Supported sections are `== version`, `== storage_targets`, `== meta_targets`, and `== rpc_latency`. Target lines use `target fs=<name> id=<int> reachability=online|probably-offline|offline consistency=GOOD|NEEDS_RESYNC|BAD disk_space_total=<bytes> disk_space_free=<bytes> inodes_total=<n> inodes_free=<n>` with optional per-interval gauge fields.
 
 ## On each Cacti poller that reads nodes
 

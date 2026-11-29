@@ -173,20 +173,20 @@ final class CascProvider {
 						continue;
 					}
 
-					if ($key === 'pfs_reader_budget' && (!is_int($value) || $value < 10 || $value > 3600)) {
-						$errors[] = 'pfs_reader_budget must be an integer between 10 and 3600';
+					if ($key === 'pfs_reader_budget' && (!is_int($value) || $value < Settings::MIN_READER_BUDGET || $value > Settings::MAX_READER_BUDGET)) {
+						$errors[] = sprintf('pfs_reader_budget must be an integer between %d and %d', Settings::MIN_READER_BUDGET, Settings::MAX_READER_BUDGET);
 					}
 
-					if ($key === 'pfs_concurrency' && (!is_int($value) || $value < 1 || $value > 64)) {
-						$errors[] = 'pfs_concurrency must be an integer between 1 and 64';
+					if ($key === 'pfs_concurrency' && (!is_int($value) || $value < Settings::MIN_CONCURRENCY || $value > Settings::MAX_CONCURRENCY)) {
+						$errors[] = sprintf('pfs_concurrency must be an integer between %d and %d', Settings::MIN_CONCURRENCY, Settings::MAX_CONCURRENCY);
 					}
 
-					if ($key === 'pfs_read_timeout' && (!is_int($value) || $value < 2 || $value > 120)) {
-						$errors[] = 'pfs_read_timeout must be an integer between 2 and 120';
+					if ($key === 'pfs_read_timeout' && (!is_int($value) || $value < Settings::MIN_READ_TIMEOUT || $value > Settings::MAX_READ_TIMEOUT)) {
+						$errors[] = sprintf('pfs_read_timeout must be an integer between %d and %d', Settings::MIN_READ_TIMEOUT, Settings::MAX_READ_TIMEOUT);
 					}
 
-					if ($key === 'pfs_max_response' && (!is_int($value) || $value < 64 || $value > 16384)) {
-						$errors[] = 'pfs_max_response must be an integer between 64 and 16384';
+					if ($key === 'pfs_max_response' && (!is_int($value) || $value < Settings::MIN_MAX_RESPONSE_KIB || $value > Settings::MAX_MAX_RESPONSE_KIB)) {
+						$errors[] = sprintf('pfs_max_response must be an integer between %d and %d', Settings::MIN_MAX_RESPONSE_KIB, Settings::MAX_MAX_RESPONSE_KIB);
 					}
 
 					if (($key === 'pfs_uninstall_keep_tables' || $key === 'pfs_uninstall_delete_devices') && !is_bool($value)) {
@@ -200,7 +200,18 @@ final class CascProvider {
 			if (!is_array($desired['filesystems']) || !array_is_list($desired['filesystems'])) {
 				$errors[] = 'filesystems must be a list';
 			} else {
-				$seenFs = [];
+				$seenFs         = [];
+				$existingByPair = [];
+
+				foreach ($this->filesystems->all() as $existingFs) {
+					$existingByPair[$existingFs->backend . '/' . $existingFs->name] = $existingFs;
+				}
+
+				$nodesByFs = [];
+
+				foreach ($this->nodes->all() as $node) {
+					$nodesByFs[$node->filesystemId][] = $node;
+				}
 
 				foreach ($desired['filesystems'] as $i => $fs) {
 					if (!is_array($fs)) {
@@ -211,6 +222,7 @@ final class CascProvider {
 
 					$backend = $fs['backend'] ?? null;
 					$name    = $fs['name'] ?? null;
+					$pair    = null;
 
 					if (!is_string($backend) || !$this->backends->has($backend)) {
 						$errors[] = sprintf('filesystems[%d].backend is not a registered backend', $i);
@@ -230,6 +242,26 @@ final class CascProvider {
 
 					if (!is_int($poller) || $poller < 1) {
 						$errors[] = sprintf('filesystems[%d].poller_id must be a positive integer', $i);
+					} elseif ($pair !== null && isset($existingByPair[$pair]) && $existingByPair[$pair]->pollerId !== $poller) {
+						$existing   = $existingByPair[$pair];
+						$mismatched = 0;
+
+						foreach ($nodesByFs[$existing->id] ?? [] as $node) {
+							if ($node->pollerId !== $poller) {
+								$mismatched++;
+							}
+						}
+
+						if ($mismatched > 0) {
+							$errors[] = sprintf(
+								'filesystems[%d] (%s) cannot move from poller %d to poller %d while %d node(s) remain assigned to another poller; reassign or remove those nodes first',
+								$i,
+								$pair,
+								$existing->pollerId,
+								$poller,
+								$mismatched,
+							);
+						}
 					}
 
 					$interval = $fs['expected_interval'] ?? null;
@@ -282,7 +314,7 @@ final class CascProvider {
 	 *   errors: list<string>,
 	 *   changes: array{
 	 *     settings: array<string, array{from: int|bool|string, to: int|bool}>,
-	 *     filesystems: list<array{action: string, backend: string, name: string, poller_id: int, expected_interval: int, admin_state: string}>,
+	 *     filesystems: list<array{action: string, backend: string, name: string, poller_id: int, expected_interval: int, admin_state: string, from?: array{poller_id: int, expected_interval: int, admin_state: string}}>,
 	 *     networks: list<array{action: string, poller_id: int, cidr: string}>
 	 *   },
 	 *   plan_hash: string
@@ -346,7 +378,19 @@ final class CascProvider {
 				|| $existingFs[$key]['expected_interval'] !== $interval
 				|| $existingFs[$key]['admin_state'] !== $state
 			) {
-				$fsChanges[] = ['action' => 'update', 'backend' => $backend, 'name' => $name, 'poller_id' => $poller, 'expected_interval' => $interval, 'admin_state' => $state];
+				$fsChanges[] = [
+					'action'            => 'update',
+					'backend'           => $backend,
+					'name'              => $name,
+					'from'              => [
+						'poller_id'         => $existingFs[$key]['poller_id'],
+						'expected_interval' => $existingFs[$key]['expected_interval'],
+						'admin_state'       => $existingFs[$key]['admin_state'],
+					],
+					'poller_id'         => $poller,
+					'expected_interval' => $interval,
+					'admin_state'       => $state,
+				];
 			}
 		}
 
@@ -419,14 +463,24 @@ final class CascProvider {
 			];
 		}
 
-		$settingsUpdated = 0;
+		$settingsUpdated  = 0;
+		$filesystemsSaved = 0;
+		$networksAdded    = 0;
 
 		foreach ($plan['changes']['settings'] as $name => $change) {
 			$stored = is_bool($change['to']) ? ($change['to'] ? 'on' : '') : (string) $change['to'];
 
-			if ($this->settings->save($name, $stored)) {
-				$settingsUpdated++;
+			if (!$this->settings->save($name, $stored)) {
+				return $this->applyFailure(
+					$plan['plan_hash'],
+					$settingsUpdated,
+					$filesystemsSaved,
+					$networksAdded,
+					sprintf('Failed to save setting "%s"', $name),
+				);
 			}
+
+			$settingsUpdated++;
 		}
 
 		$existingByPair = [];
@@ -435,13 +489,38 @@ final class CascProvider {
 			$existingByPair[$fs->backend . '/' . $fs->name] = $fs;
 		}
 
-		$filesystemsSaved = 0;
+		$nodesByFs = [];
+
+		foreach ($this->nodes->all() as $node) {
+			$nodesByFs[$node->filesystemId][] = $node;
+		}
 
 		foreach ($plan['changes']['filesystems'] as $change) {
 			$key      = $change['backend'] . '/' . $change['name'];
 			$existing = $existingByPair[$key] ?? null;
-			$state    = AdminState::tryFrom($change['admin_state']) ?? AdminState::Disabled;
-			$fs       = new Filesystem(
+
+			if ($existing !== null && $existing->pollerId !== $change['poller_id']) {
+				$mismatched = 0;
+
+				foreach ($nodesByFs[$existing->id] ?? [] as $node) {
+					if ($node->pollerId !== $change['poller_id']) {
+						$mismatched++;
+					}
+				}
+
+				if ($mismatched > 0) {
+					return $this->applyFailure(
+						$plan['plan_hash'],
+						$settingsUpdated,
+						$filesystemsSaved,
+						$networksAdded,
+						sprintf('Filesystem %s cannot move from poller %d to poller %d while %d node(s) remain assigned to another poller', $key, $existing->pollerId, $change['poller_id'], $mismatched),
+					);
+				}
+			}
+
+			$state = AdminState::tryFrom($change['admin_state']) ?? AdminState::Disabled;
+			$fs    = new Filesystem(
 				$existing !== null ? $existing->id : 0,
 				$change['name'],
 				$change['backend'],
@@ -451,17 +530,31 @@ final class CascProvider {
 				$existing !== null ? $existing->hostId : 0,
 			);
 
-			if ($this->filesystems->save($fs) > 0) {
-				$filesystemsSaved++;
+			if ($this->filesystems->save($fs) <= 0) {
+				return $this->applyFailure(
+					$plan['plan_hash'],
+					$settingsUpdated,
+					$filesystemsSaved,
+					$networksAdded,
+					sprintf('Failed to save filesystem "%s"', $key),
+				);
 			}
+
+			$filesystemsSaved++;
 		}
 
-		$networksAdded = 0;
-
 		foreach ($plan['changes']['networks'] as $change) {
-			if ($this->networks->add($change['poller_id'], $change['cidr'])) {
-				$networksAdded++;
+			if (!$this->networks->add($change['poller_id'], $change['cidr'])) {
+				return $this->applyFailure(
+					$plan['plan_hash'],
+					$settingsUpdated,
+					$filesystemsSaved,
+					$networksAdded,
+					sprintf('Failed to add network "%s" for poller %d', $change['cidr'], $change['poller_id']),
+				);
 			}
+
+			$networksAdded++;
 		}
 
 		return [
@@ -471,6 +564,37 @@ final class CascProvider {
 			'filesystems_saved' => $filesystemsSaved,
 			'networks_added'    => $networksAdded,
 			'errors'            => [],
+		];
+	}
+
+	/**
+	 * Build an incomplete-apply error response reporting completed writes and
+	 * requiring a fresh plan before retrying.
+	 *
+	 * @param string $planHash
+	 * @param int    $settingsUpdated
+	 * @param int    $filesystemsSaved
+	 * @param int    $networksAdded
+	 * @param string $reason
+	 *
+	 * @return array{applied: bool, plan_hash: string, settings_updated: int, filesystems_saved: int, networks_added: int, errors: list<string>}
+	 */
+	private function applyFailure(string $planHash, int $settingsUpdated, int $filesystemsSaved, int $networksAdded, string $reason): array {
+		return [
+			'applied'           => false,
+			'plan_hash'         => $planHash,
+			'settings_updated'  => $settingsUpdated,
+			'filesystems_saved' => $filesystemsSaved,
+			'networks_added'    => $networksAdded,
+			'errors'            => [
+				sprintf(
+					'%s (completed before failure: settings_updated=%d, filesystems_saved=%d, networks_added=%d; re-run plan before retrying)',
+					$reason,
+					$settingsUpdated,
+					$filesystemsSaved,
+					$networksAdded,
+				),
+			],
 		];
 	}
 
@@ -525,7 +649,7 @@ final class CascProvider {
 				$sumTargets[] = new SummaryTarget($target->targetId, $target->review, $target->presence, $target->condition, $fsObs[$target->id] ?? []);
 			}
 
-			$imbalance = ImbalanceAnalyzer::analyze($sumTargets, $fs->interval);
+			$imbalance = ImbalanceAnalyzer::analyze($sumTargets, $fs->interval, TopKTracker::DEFAULT_K, $now);
 
 			if ($imbalance['severity'] === 'critical' || $imbalance['severity'] === 'warning') {
 				$summary['filesystems_imbalanced']++;
@@ -889,8 +1013,18 @@ final class CascProvider {
 			$val  = trim($el->textContent);
 
 			if ($type === 'bool') {
-				$result['settings'][$name] = $val === 'true';
-			} elseif ($type === 'int' && preg_match('/^-?[0-9]+$/', $val) === 1) {
+				if ($val === 'true') {
+					$result['settings'][$name] = true;
+				} elseif ($val === 'false') {
+					$result['settings'][$name] = false;
+				} else {
+					throw new \InvalidArgumentException(sprintf('Invalid boolean value for setting "%s": expected true or false', $name));
+				}
+			} elseif ($type === 'int') {
+				if (preg_match('/^-?[0-9]+$/', $val) !== 1) {
+					throw new \InvalidArgumentException(sprintf('Invalid integer value for setting "%s"', $name));
+				}
+
 				$result['settings'][$name] = (int) $val;
 			} else {
 				$result['settings'][$name] = self::parseYamlValue($val);

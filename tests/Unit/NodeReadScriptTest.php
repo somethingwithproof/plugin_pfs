@@ -17,6 +17,8 @@
  * more details.
  */
 
+use Somethingwithproof\Pfs\BeegfsBackend;
+use Somethingwithproof\Pfs\GpfsBackend;
 use Somethingwithproof\Pfs\LustreBackend;
 use Somethingwithproof\Pfs\ProcRunner;
 use Somethingwithproof\Pfs\Tests\Scratch;
@@ -130,4 +132,94 @@ it('ships the script with the same allowlist roots the documentation names', fun
 		->and($script)->toContain("DEBUG_ROOT=/sys/kernel/debug/lustre\n")
 		->and($script)->not->toContain('SSH_ORIGINAL_COMMAND"')
 		->and($script)->not->toMatch('/\beval\b/');
+});
+
+it('runs the GPFS node wrapper against mock read-only binaries and parses with GpfsBackend', function () {
+	$s = $this->scratch;
+	$mmdiag = $s->file('bin/mmdiag', "#!/bin/sh\necho 'GPFS version 5.2.1.0'\n", 0755);
+	$mmpmon = $s->file('bin/mmpmon', "#!/bin/sh\nread -r cmd\nif [ \"\$cmd\" = 'fs_io_s' ]; then\n  echo '_fs_io_s_ _n_ 10.20.0.10 _nn_ nsd01 _rc_ 0 _t_ 1760000000 _tu_ 1 _cl_ prod _fs_ gpfs01 _d_ 4 _br_ 4096 _bw_ 2048 _oc_ 10 _cc_ 9 _rdc_ 4 _wc_ 2 _dir_ 1 _iu_ 3'\nelif [ \"\$cmd\" = 'io_s' ]; then\n  echo '_io_s_ _n_ 10.20.0.10 _nn_ nsd01 _rc_ 0 _t_ 1760000000 _tu_ 2 _br_ 8192 _bw_ 4096 _oc_ 20 _cc_ 18 _rdc_ 8 _wc_ 4 _dir_ 2 _iu_ 6'\nfi\n", 0755);
+	$mmdf   = $s->file('bin/mmdf', "#!/bin/sh\necho 'mmdf:inode:HEADER:version:reserved:reserved:usedInodes:freeInodes:allocatedInodes:maxInodes'\necho 'mmdf:inode:0:1:::1000:9000:10000:10000'\necho 'mmdf:poolTotal:HEADER:version:reserved:reserved:poolName:poolSize:freeBlocks'\necho 'mmdf:poolTotal:0:1:::system:200000:120000'\necho 'mmdf:poolTotal:0:1:::data:1000000:250000'\n", 0755);
+
+	$raw = (string) file_get_contents(dirname(__DIR__, 2) . '/node/pfs-read-gpfs.sh');
+	$mod = (string) preg_replace(
+		['/^MMPMON_BIN=.*$/m', '/^MMDF_BIN=.*$/m', '/^MMDIAG_BIN=.*$/m', '/^GPFS_FILESYSTEMS=.*$/m'],
+		['MMPMON_BIN=' . $mmpmon, 'MMDF_BIN=' . $mmdf, 'MMDIAG_BIN=' . $mmdiag, 'GPFS_FILESYSTEMS="gpfs01"'],
+		$raw,
+	);
+	$wrapper = $s->file('pfs-read-gpfs.sh', $mod, 0700);
+
+	$run = pfs_run_script($wrapper);
+	expect($run->exitCode)->toBe(0)
+		->and($run->stdout)->toStartWith("#pfs-gpfs 1\n")
+		->and($run->stdout)->toEndWith("#pfs-gpfs end\n");
+
+	$report = (new GpfsBackend())->parse($run->stdout);
+	expect($report->usable())->toBeTrue()
+		->and($report->version)->toBe('5.2.1.0')
+		->and($report->targets)->toHaveKeys(['gpfs01-MDT0000', 'gpfs01-OST0000'])
+		->and($report->targets['gpfs01-OST0000']->values['kbytes_total'])->toBe(1000000.0)
+		->and($report->targets['gpfs01-MDT0000']->values['files_total'])->toBe(10000.0)
+		->and($report->nodeIo)->not->toBeNull()
+		->and($report->nodeIo->forFilesystem('gpfs01')['read_bytes'])->toBe(4096.0)
+		->and($report->nodeIo->nodeTotals['read_bytes'])->toBe(8192.0);
+
+	// Refuses arguments and ignores SSH_ORIGINAL_COMMAND.
+	expect(pfs_run_script($wrapper, ['reset'])->exitCode)->toBe(64)
+		->and(pfs_run_script($wrapper, [], ['PATH' => '/usr/bin:/bin', 'SSH_ORIGINAL_COMMAND' => 'id'])->stdout)->toStartWith("#pfs-gpfs 1\n")
+		->and($raw)->not->toMatch('/\beval\b/');
+});
+
+it('runs the BeeGFS node wrapper against mock read-only binaries and parses with BeegfsBackend', function () {
+	$s = $this->scratch;
+	$beegfs = $s->file('bin/beegfs', "#!/bin/sh\nif [ \"\$1\" = '--version' ]; then\n  echo 'beegfs 8.1.0'\nelif [ \"\$3\" = '--node-type=storage' ]; then\n  echo 'target fs=beegfs1 id=101 reachability=online consistency=GOOD disk_space_total=104857600 disk_space_free=52428800 inodes_total=10000 inodes_free=8000'\nelif [ \"\$3\" = '--node-type=meta' ]; then\n  echo 'target fs=beegfs1 id=1 reachability=online consistency=GOOD disk_space_total=10485760 disk_space_free=5242880 inodes_total=50000 inodes_free=40000'\nfi\n", 0755);
+
+	$raw = (string) file_get_contents(dirname(__DIR__, 2) . '/node/pfs-read-beegfs.sh');
+	$mod = (string) preg_replace(
+		['/^BEEGFS_BIN=.*$/m', '/^BEEGFS_FS_NAME=.*$/m'],
+		['BEEGFS_BIN=' . $beegfs, 'BEEGFS_FS_NAME=beegfs1'],
+		$raw,
+	);
+	$wrapper = $s->file('pfs-read-beegfs.sh', $mod, 0700);
+
+	$run = pfs_run_script($wrapper);
+	expect($run->exitCode)->toBe(0)
+		->and($run->stdout)->toStartWith("#pfs-beegfs 1\n")
+		->and($run->stdout)->toEndWith("#pfs-beegfs end\n");
+
+	$report = (new BeegfsBackend())->parse($run->stdout);
+	expect($report->usable())->toBeTrue()
+		->and($report->version)->toBe('8.1.0')
+		->and($report->targets)->toHaveKeys(['beegfs1-MDT0001', 'beegfs1-OST0065'])
+		->and($report->targets['beegfs1-OST0065']->values['kbytes_total'])->toBe(102400.0);
+
+	// Refuses arguments and ignores SSH_ORIGINAL_COMMAND.
+	expect(pfs_run_script($wrapper, ['--delete'])->exitCode)->toBe(64)
+		->and(pfs_run_script($wrapper, [], ['PATH' => '/usr/bin:/bin', 'SSH_ORIGINAL_COMMAND' => 'id'])->stdout)->toStartWith("#pfs-beegfs 1\n")
+		->and($raw)->not->toMatch('/\beval\b/');
+});
+
+it('resolves relative input file paths from the caller working directory in cli/pfs.php', function () {
+	$s    = $this->scratch;
+	$root = $s->dir . '/cacti';
+	$work = $s->dir . '/operator-cwd';
+	mkdir($work, 0700, true);
+
+	$s->file('cacti/include/cli_check.php', "<?php\n\$config = array('base_path' => " . var_export($root, true) . ");\n");
+	$s->file('cacti/plugins/pfs/setup.php', "<?php\nrequire_once " . var_export(dirname(__DIR__) . '/bootstrap-unit.php', true) . ";\n");
+	$s->file('cacti/plugins/pfs/cli/pfs.php', (string) file_get_contents(dirname(__DIR__, 2) . '/cli/pfs.php'), 0755);
+	$s->file('operator-cwd/desired.yaml', "schema_version: 1\nplugin: pfs\nsettings:\n  pfs_concurrency: 8\nfilesystems: []\nnetworks: []\n");
+
+	$cmd = [PHP_BINARY, $root . '/plugins/pfs/cli/pfs.php', 'validate', 'desired.yaml'];
+	$spec = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+	$proc = proc_open($cmd, $spec, $pipes, $work);
+	expect(is_resource($proc))->toBeTrue();
+	fclose($pipes[0]);
+	$stdout = (string) stream_get_contents($pipes[1]);
+	$stderr = (string) stream_get_contents($pipes[2]);
+	fclose($pipes[1]);
+	fclose($pipes[2]);
+	$code = proc_close($proc);
+
+	expect($code)->toBe(0, $stderr)
+		->and(trim($stdout))->toBe('VALID');
 });

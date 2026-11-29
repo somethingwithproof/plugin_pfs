@@ -43,31 +43,49 @@ final class ReplicationRepository {
 			return [];
 		}
 
-		$filesystems = Row::rows(db_fetch_assoc_prepared(
+		$filesystemsRaw = db_fetch_assoc_prepared(
 			'SELECT * FROM plugin_pfs_filesystem WHERE poller_id = ? ORDER BY id',
 			[$pollerId],
 			true,
 			$this->connection,
-		));
+		);
 
-		$nodes = Row::rows(db_fetch_assoc_prepared(
+		if (!is_array($filesystemsRaw)) {
+			Log::warning(sprintf('Replication for poller %d aborted: could not read plugin_pfs_filesystem', $pollerId));
+
+			return [];
+		}
+
+		$nodesRaw = db_fetch_assoc_prepared(
 			'SELECT * FROM plugin_pfs_node WHERE poller_id = ? ORDER BY id',
 			[$pollerId],
 			true,
 			$this->connection,
-		));
+		);
 
-		$networks = Row::rows(db_fetch_assoc_prepared(
+		if (!is_array($nodesRaw)) {
+			Log::warning(sprintf('Replication for poller %d aborted: could not read plugin_pfs_node', $pollerId));
+
+			return [];
+		}
+
+		$networksRaw = db_fetch_assoc_prepared(
 			'SELECT * FROM plugin_pfs_network WHERE poller_id = ? ORDER BY id',
 			[$pollerId],
 			true,
 			$this->connection,
-		));
+		);
+
+		if (!is_array($networksRaw)) {
+			Log::warning(sprintf('Replication for poller %d aborted: could not read plugin_pfs_network', $pollerId));
+
+			return [];
+		}
 
 		return [
-			'plugin_pfs_filesystem' => $filesystems,
-			'plugin_pfs_node'       => $nodes,
-			'plugin_pfs_network'    => $networks,
+			'plugin_pfs_filesystem' => Row::rows($filesystemsRaw),
+			'plugin_pfs_node'       => Row::rows($nodesRaw),
+			'plugin_pfs_network'    => Row::rows($networksRaw),
 		];
 	}
 }

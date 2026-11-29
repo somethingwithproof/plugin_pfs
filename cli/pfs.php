@@ -30,6 +30,8 @@
  * Parses on PHP 8.0 and refuses to run below PHP 8.2.
  */
 
+$pfs_caller_cwd = getcwd();
+
 chdir(__DIR__ . '/../../..');
 
 require('./include/cli_check.php');
@@ -107,6 +109,10 @@ if ($pfs_cmd === 'health') {
 if (!in_array($pfs_cmd, array('validate', 'plan', 'apply'), true)) {
 	fwrite(STDERR, 'ERROR: Unknown command ' . $pfs_cmd . PHP_EOL);
 	exit(2);
+}
+
+if ($pfs_file !== '' && $pfs_file[0] !== '/' && is_string($pfs_caller_cwd)) {
+	$pfs_file = $pfs_caller_cwd . '/' . $pfs_file;
 }
 
 if ($pfs_file === '' || !is_file($pfs_file) || !is_readable($pfs_file)) {

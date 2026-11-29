@@ -84,6 +84,29 @@ it('scopes ReplicationRepository queries to a single remote poller', function ()
 		expect(array_keys($tables))->toBe(['plugin_pfs_filesystem', 'plugin_pfs_node', 'plugin_pfs_network'])
 			->and($tables['plugin_pfs_filesystem'][0]['name'])->toBe('gpfs01')
 			->and($tables['plugin_pfs_network'][0]['cidr'])->toBe('10.30.0.0/24');
+
+		// Successful empty results still replicate so intentional removals propagate.
+		$GLOBALS['__pfs_db_rows'] = [
+			'FROM plugin_pfs_filesystem' => [],
+			'FROM plugin_pfs_node'       => [],
+			'FROM plugin_pfs_network'    => [],
+		];
+		expect($repo->tablesForPoller(3))->toBe([
+			'plugin_pfs_filesystem' => [],
+			'plugin_pfs_node'       => [],
+			'plugin_pfs_network'    => [],
+		]);
+
+		// Any failed query (false) must abort replication instead of returning empty snapshots.
+		foreach (['FROM plugin_pfs_filesystem', 'FROM plugin_pfs_node', 'FROM plugin_pfs_network'] as $failingTable) {
+			$GLOBALS['__pfs_db_rows'] = [
+				'FROM plugin_pfs_filesystem' => [['id' => 2, 'name' => 'gpfs01', 'poller_id' => 3]],
+				'FROM plugin_pfs_node'       => [['id' => 9, 'filesystem_id' => 2, 'poller_id' => 3]],
+				'FROM plugin_pfs_network'    => [['id' => 4, 'poller_id' => 3, 'cidr' => '10.30.0.0/24']],
+			];
+			$GLOBALS['__pfs_db_rows'][$failingTable] = false;
+			expect($repo->tablesForPoller(3))->toBe([], $failingTable);
+		}
 	} finally {
 		$GLOBALS['__pfs_db_rows'] = [];
 	}
@@ -421,4 +444,257 @@ it('registers read-only abilities, Doctor checks, CasC descriptor, and remote_ag
 	} finally {
 		$GLOBALS['__pfs_db_rows'] = [];
 	}
+});
+
+it('accepts full Settings bounds in CasC validation, detects concurrent filesystem edits in plan hashes, and rejects invalid XML booleans', function () {
+	$clock = new FixedClock(1800000000);
+	$GLOBALS['__pfs_db_rows'] = [
+		'FROM settings' => [
+			['name' => 'pfs_read_timeout', 'value' => '180'],
+			['name' => 'pfs_max_response', 'value' => '32768'],
+		],
+		'FROM plugin_pfs_filesystem' => [
+			['id' => 1, 'name' => 'gpfs01', 'backend' => 'gpfs', 'poller_id' => 1, 'expected_interval' => 300, 'admin_state' => 'enabled', 'host_id' => 0],
+		],
+		'FROM plugin_pfs_node'    => [],
+		'FROM plugin_pfs_network' => [],
+	];
+
+	try {
+		$casc = pfs_test_casc($clock);
+		$snap = $casc->snapshot();
+
+		expect($snap['settings']['pfs_read_timeout'])->toBe(180)
+			->and($snap['settings']['pfs_max_response'])->toBe(32768)
+			->and($casc->validate($snap))->toBe([]);
+
+		$noOpPlan = $casc->plan($snap);
+		expect($noOpPlan['valid'])->toBeTrue()
+			->and($noOpPlan['changes']['settings'])->toBe([])
+			->and($noOpPlan['changes']['filesystems'])->toBe([]);
+
+		// Values beyond Settings::MAX_* are still rejected.
+		$overMax = $snap;
+		$overMax['settings']['pfs_read_timeout'] = 301;
+		$overMax['settings']['pfs_max_response'] = 65537;
+		expect(count($casc->validate($overMax)))->toBe(2);
+
+		// Concurrent filesystem move from poller 1 -> 2 must invalidate a plan hash approved for 1 -> 3.
+		$moveTo3 = $snap;
+		$moveTo3['filesystems'][0]['poller_id'] = 3;
+		$planFrom1 = $casc->plan($moveTo3);
+		expect($planFrom1['valid'])->toBeTrue()
+			->and($planFrom1['changes']['filesystems'][0]['from'])->toBe([
+				'poller_id'         => 1,
+				'expected_interval' => 300,
+				'admin_state'       => 'enabled',
+			]);
+
+		$GLOBALS['__pfs_db_rows']['FROM plugin_pfs_filesystem'][0]['poller_id'] = 2;
+		$planFrom2 = $casc->plan($moveTo3);
+		expect($planFrom2['plan_hash'])->not->toBe($planFrom1['plan_hash']);
+
+		$staleApply = $casc->apply($moveTo3, $planFrom1['plan_hash']);
+		expect($staleApply['applied'])->toBeFalse();
+
+		// Invalid XML boolean or integer literals must be rejected instead of coerced.
+		$badBoolXml = '<?xml version="1.0" encoding="UTF-8"?><casc plugin="pfs" schema_version="1"><settings><setting name="pfs_uninstall_keep_tables" type="bool">tru</setting></settings><filesystems/><networks/></casc>';
+		expect(fn () => CascProvider::parse($badBoolXml, 'xml'))->toThrow(InvalidArgumentException::class);
+
+		$badIntXml = '<?xml version="1.0" encoding="UTF-8"?><casc plugin="pfs" schema_version="1"><settings><setting name="pfs_concurrency" type="int">abc</setting></settings><filesystems/><networks/></casc>';
+		expect(fn () => CascProvider::parse($badIntXml, 'xml'))->toThrow(InvalidArgumentException::class);
+	} finally {
+		$GLOBALS['__pfs_db_rows'] = [];
+	}
+});
+
+it('reports failed CasC writes as incomplete and blocks filesystem poller moves while nodes remain on another poller', function () {
+	$clock = new FixedClock(1800000000);
+	$GLOBALS['__pfs_db_rows'] = [
+		'FROM settings'              => [],
+		'FROM plugin_pfs_filesystem' => [
+			['id' => 1, 'name' => 'gpfs01', 'backend' => 'gpfs', 'poller_id' => 1, 'expected_interval' => 300, 'admin_state' => 'enabled', 'host_id' => 0],
+		],
+		'FROM plugin_pfs_node' => [
+			['id' => 5, 'filesystem_id' => 1, 'name' => 'nsd01', 'role' => 'oss', 'poller_id' => 1, 'endpoint' => '10.10.0.5', 'port' => 22, 'ssh_user' => 'pfsread', 'access_method' => 'ssh', 'admin_state' => 'enabled'],
+		],
+		'FROM plugin_pfs_network' => [],
+	];
+	$GLOBALS['__pfs_db_exec'] = [];
+	$GLOBALS['__pfs_db_fail'] = [];
+
+	try {
+		$casc = pfs_test_casc($clock);
+
+		// Moving gpfs01 to poller 3 while node nsd01 stays on poller 1 must be rejected.
+		$moveDesired = [
+			'schema_version' => 1,
+			'plugin'         => 'pfs',
+			'filesystems'    => [
+				['name' => 'gpfs01', 'backend' => 'gpfs', 'poller_id' => 3, 'expected_interval' => 300, 'admin_state' => 'enabled'],
+			],
+		];
+		$moveErrors = $casc->validate($moveDesired);
+		expect($moveErrors)->not->toBeEmpty()
+			->and($moveErrors[0])->toContain('cannot move from poller 1 to poller 3');
+
+		// Failed DB write on settings, filesystems, or networks must report applied=false with error.
+		$desired = [
+			'schema_version' => 1,
+			'plugin'         => 'pfs',
+			'settings'       => ['pfs_concurrency' => 16],
+			'filesystems'    => [
+				['name' => 'gpfs02', 'backend' => 'gpfs', 'poller_id' => 1, 'expected_interval' => 300, 'admin_state' => 'enabled'],
+			],
+			'networks' => [
+				['poller_id' => 1, 'cidr' => '10.50.0.0/24'],
+			],
+		];
+		$plan = $casc->plan($desired);
+		expect($plan['valid'])->toBeTrue();
+
+		$GLOBALS['__pfs_db_fail'] = ['REPLACE INTO settings'];
+		$settingFail = $casc->apply($desired, $plan['plan_hash']);
+		expect($settingFail['applied'])->toBeFalse()
+			->and($settingFail['settings_updated'])->toBe(0)
+			->and($settingFail['errors'][0])->toContain('pfs_concurrency');
+
+		$GLOBALS['__pfs_db_fail'] = ['INSERT INTO plugin_pfs_filesystem'];
+		$fsFail = $casc->apply($desired, $plan['plan_hash']);
+		expect($fsFail['applied'])->toBeFalse()
+			->and($fsFail['settings_updated'])->toBe(1)
+			->and($fsFail['filesystems_saved'])->toBe(0)
+			->and($fsFail['errors'][0])->toContain('gpfs/gpfs02');
+
+		$GLOBALS['__pfs_db_fail'] = ['INSERT IGNORE INTO plugin_pfs_network'];
+		$netFail = $casc->apply($desired, $plan['plan_hash']);
+		expect($netFail['applied'])->toBeFalse()
+			->and($netFail['settings_updated'])->toBe(1)
+			->and($netFail['filesystems_saved'])->toBe(1)
+			->and($netFail['networks_added'])->toBe(0)
+			->and($netFail['errors'][0])->toContain('10.50.0.0/24');
+	} finally {
+		$GLOBALS['__pfs_db_rows'] = [];
+		$GLOBALS['__pfs_db_exec'] = [];
+		$GLOBALS['__pfs_db_fail'] = [];
+	}
+});
+
+it('scopes remote pfs_health to calling poller, excludes inactive node failures in pfs-get-health, and uses clock time for imbalance freshness', function () {
+	$now   = 1800001000;
+	$stale = $now - 301;
+	$clock = new FixedClock($now);
+
+	$GLOBALS['__pfs_db_rows'] = [
+		'FROM settings'              => [['value' => (string) Schema::VERSION, 'name' => 'pfs_schema_version']],
+		'FROM plugin_pfs_filesystem' => [
+			['id' => 1, 'name' => 'maintfs', 'backend' => 'gpfs', 'poller_id' => 1, 'expected_interval' => 300, 'admin_state' => 'enabled', 'host_id' => 100],
+			['id' => 2, 'name' => 'disfs', 'backend' => 'beegfs', 'poller_id' => 2, 'expected_interval' => 300, 'admin_state' => 'disabled', 'host_id' => 200],
+		],
+		'FROM plugin_pfs_node_health' => [
+			['node_id' => 1, 'last_attempt' => $now - 10, 'last_success' => 0, 'duration' => 0.1, 'bytes' => 0, 'outcome' => 'failed', 'error' => 'timeout', 'version' => null, 'unexpected_sections' => 0, 'rejected_names' => 0],
+			['node_id' => 2, 'last_attempt' => $now - 10, 'last_success' => 0, 'duration' => 0.1, 'bytes' => 0, 'outcome' => 'failed', 'error' => 'timeout', 'version' => null, 'unexpected_sections' => 0, 'rejected_names' => 0],
+		],
+		'FROM plugin_pfs_node' => [
+			['id' => 1, 'filesystem_id' => 1, 'name' => 'n1', 'role' => 'oss', 'poller_id' => 1, 'endpoint' => '10.1.0.1', 'port' => 22, 'ssh_user' => 'pfsread', 'access_method' => 'ssh', 'admin_state' => 'enabled'],
+			['id' => 2, 'filesystem_id' => 2, 'name' => 'n2', 'role' => 'oss', 'poller_id' => 2, 'endpoint' => '10.2.0.1', 'port' => 22, 'ssh_user' => 'pfsread', 'access_method' => 'ssh', 'admin_state' => 'enabled'],
+		],
+		'FROM plugin_pfs_target' => [
+			['id' => 10, 'filesystem_id' => 1, 'name' => 'maintfs-OST0000', 'type' => 'ost', 'target_index' => 0, 'review' => 'accepted', 'presence' => 'present', 'health' => 'in_service', 'stats_start' => null, 'node_id' => 1, 'first_seen' => $stale, 'last_seen' => $stale],
+			['id' => 11, 'filesystem_id' => 1, 'name' => 'maintfs-OST0001', 'type' => 'ost', 'target_index' => 1, 'review' => 'accepted', 'presence' => 'present', 'health' => 'in_service', 'stats_start' => null, 'node_id' => 1, 'first_seen' => $stale, 'last_seen' => $stale],
+		],
+		'FROM plugin_pfs_observation' => [
+			['target_id' => 10, 'metric' => 'kbytes_total', 'value' => 1000.0, 'observed_at' => $stale, 'updated_at' => $stale, 'node_id' => 1, 'interval_sec' => 300, 'continuity' => 'continuous'],
+			['target_id' => 10, 'metric' => 'kbytes_free', 'value' => 800.0, 'observed_at' => $stale, 'updated_at' => $stale, 'node_id' => 1, 'interval_sec' => 300, 'continuity' => 'continuous'],
+			['target_id' => 10, 'metric' => 'kbytes_avail', 'value' => 800.0, 'observed_at' => $stale, 'updated_at' => $stale, 'node_id' => 1, 'interval_sec' => 300, 'continuity' => 'continuous'],
+			['target_id' => 11, 'metric' => 'kbytes_total', 'value' => 1000.0, 'observed_at' => $stale, 'updated_at' => $stale, 'node_id' => 1, 'interval_sec' => 300, 'continuity' => 'continuous'],
+			['target_id' => 11, 'metric' => 'kbytes_free', 'value' => 500.0, 'observed_at' => $stale, 'updated_at' => $stale, 'node_id' => 1, 'interval_sec' => 300, 'continuity' => 'continuous'],
+			['target_id' => 11, 'metric' => 'kbytes_avail', 'value' => 500.0, 'observed_at' => $stale, 'updated_at' => $stale, 'node_id' => 1, 'interval_sec' => 300, 'continuity' => 'continuous'],
+		],
+		'FROM plugin_pfs_reader' => [],
+	];
+
+	try {
+		$eco = pfs_test_ecosystem(
+			$clock,
+			static fn (int $userId): bool => $userId === 7,
+			static fn (int $userId, int $hostId): bool => $userId === 7,
+			static fn (int $hostId): bool => $hostId === 100,
+		);
+
+		$abilities = $eco->abilities();
+
+		// Both filesystems are inactive (one in maintenance, one disabled): nodesFailed stays diagnostic, status is ok.
+		$health = ($abilities['pfs-get-health']['execute'])(7);
+		expect($health['nodesFailed'])->toBe(2)
+			->and($health['filesystemsInMaintenance'])->toBe(1)
+			->and($health['status'])->toBe('ok');
+
+		// Stale observations older than interval must not report an obsolete fill spread.
+		$imb = ($abilities['pfs-get-imbalance']['execute'])(7, (object) ['filesystemId' => 1]);
+		expect($imb['filesystems'][0]['fillSpreadPct'])->toBeNull()
+			->and($imb['filesystems'][0]['missingTargets'])->toBe(2)
+			->and($imb['filesystems'][0]['severity'])->toBe('unknown');
+
+		$cascHealth = pfs_test_casc($clock, static fn (int $hostId): bool => $hostId === 100)->health();
+		expect($cascHealth['filesystems'][0]['fill_spread_pct'])->toBeNull()
+			->and($cascHealth['filesystems'][0]['missing_targets'])->toBe(2);
+
+		// When maintenance ends on the enabled filesystem, its failed node escalates status to degraded.
+		$activeEco = pfs_test_ecosystem(
+			$clock,
+			static fn (int $userId): bool => $userId === 7,
+			static fn (int $userId, int $hostId): bool => $userId === 7,
+			static fn (int $hostId): bool => false,
+		);
+		expect(($activeEco->abilities()['pfs-get-health']['execute'])(7)['status'])->toBe('degraded');
+
+		// Remote agent pfs_health scoped to poller 2 returns only poller 2's rows and omits global summary/status.
+		$scopedHealth = $eco->handleRemoteAgent('pfs_health', 2);
+		expect($scopedHealth)->toHaveKeys(['plugin', 'poller_id', 'checked_at', 'filesystems'])
+			->and($scopedHealth)->not->toHaveKey('summary')
+			->and($scopedHealth)->not->toHaveKey('status')
+			->and($scopedHealth['poller_id'])->toBe(2)
+			->and($scopedHealth['filesystems'])->toHaveCount(1)
+			->and($scopedHealth['filesystems'][0]['name'])->toBe('disfs');
+
+		// Unscoped pfs_health (pollerId 0) preserves full response.
+		$unscopedHealth = $eco->handleRemoteAgent('pfs_health', 0);
+		expect($unscopedHealth)->toHaveKeys(['plugin', 'status', 'checked_at', 'summary', 'filesystems'])
+			->and($unscopedHealth['filesystems'])->toHaveCount(2);
+	} finally {
+		$GLOBALS['__pfs_db_rows'] = [];
+	}
+});
+
+it('evaluates pfs_user_view_allowed against the supplied userId rather than the session user', function () {
+	$bootstrap = dirname(__DIR__) . '/bootstrap-unit.php';
+	$script    = <<<'PHP'
+<?php
+require_once $argv[1];
+function is_realm_allowed($realm, $check_user = false) {
+	return $realm === 111 && $check_user === 7;
+}
+$GLOBALS['__pfs_db_rows']['FROM plugin_realms'] = [['id' => 11]];
+$_SESSION = [];
+$noSessionAllowed = pfs_user_view_allowed(7);
+$_SESSION = ['sess_user_id' => 7];
+$otherUserDenied = pfs_user_view_allowed(99);
+$zeroDenied = pfs_user_view_allowed(0);
+echo json_encode([$noSessionAllowed, $otherUserDenied, $zeroDenied]);
+PHP;
+
+	$spec = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+	$proc = proc_open([PHP_BINARY, '--', $bootstrap], $spec, $pipes);
+	expect(is_resource($proc))->toBeTrue();
+	fwrite($pipes[0], $script);
+	fclose($pipes[0]);
+	$stdout = (string) stream_get_contents($pipes[1]);
+	$stderr = (string) stream_get_contents($pipes[2]);
+	fclose($pipes[1]);
+	fclose($pipes[2]);
+	$code = proc_close($proc);
+
+	expect($code)->toBe(0, $stderr)
+		->and(json_decode($stdout, true, 512, JSON_THROW_ON_ERROR))->toBe([true, false, false]);
 });

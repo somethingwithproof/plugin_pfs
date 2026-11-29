@@ -130,6 +130,87 @@ it('enforces REQ-CAP-004 1-interval freshness and reports missing targets when a
 		->and($result['severity'])->toBe('unknown');
 });
 
+it('rejects stale observations against an explicit current time when all samples are older than the interval', function () {
+	$now    = 1800001000;
+	$stale  = $now - 301;
+	$result = ImbalanceAnalyzer::analyze([
+		imb_target('scratch-OST0000', 1000.0, 800.0, 800.0, 1000.0, 900.0, $stale),
+		imb_target('scratch-OST0001', 1000.0, 500.0, 500.0, 1000.0, 900.0, $stale),
+	], 300, 20, $now);
+
+	expect($result['missing_targets'])->toBe(2)
+		->and($result['targets_contributing'])->toBe(0)
+		->and($result['fill_max_pct'])->toBeNull()
+		->and($result['fill_spread_pct'])->toBeNull()
+		->and($result['imbalance_index'])->toBeNull()
+		->and($result['severity'])->toBe('unknown');
+});
+
+it('checks freshness for every contributing byte and inode observation separately', function () {
+	$t  = 1800000000;
+	$id = TargetId::parse('scratch-OST0000');
+	$mixed = new SummaryTarget($id, Review::Accepted, Presence::Present, Condition::InService, [
+		'kbytes_total' => new Observation(1, 'kbytes_total', 1000.0, $t, $t, 1, 300),
+		'kbytes_free'  => new Observation(1, 'kbytes_free', 500.0, $t - 301, $t - 301, 1, 300),
+		'kbytes_avail' => new Observation(1, 'kbytes_avail', 0.0, $t - 301, $t - 301, 1, 300),
+		'files_total'  => new Observation(1, 'files_total', 1000.0, $t, $t, 1, 300),
+		'files_free'   => new Observation(1, 'files_free', 0.0, $t - 301, $t - 301, 1, 300),
+	]);
+
+	$result = ImbalanceAnalyzer::analyze([$mixed], 300, 20, $t);
+
+	expect($result['missing_targets'])->toBe(1)
+		->and($result['fill_max_pct'])->toBeNull()
+		->and($result['targets'][0]['fill_pct'])->toBeNull()
+		->and($result['targets'][0]['inode_pct'])->toBeNull()
+		->and($result['targets'][0]['kbytes_avail'])->toBeNull()
+		->and($result['targets'][0]['status_flags'])->toBe([])
+		->and($result['severity'])->toBe('unknown');
+});
+
+it('retains valid MDT inode exhaustion when byte fill is unavailable and escalates before OST fallback', function () {
+	$t     = 1800000000;
+	$mdtId = TargetId::parse('scratch-MDT0000');
+	$mdt   = new SummaryTarget($mdtId, Review::Accepted, Presence::Present, Condition::InService, [
+		'kbytes_total' => new Observation(2, 'kbytes_total', 1000.0, $t, $t, 1, 300),
+		'kbytes_free'  => new Observation(2, 'kbytes_free', null, $t, $t, 1, 300),
+		'kbytes_avail' => new Observation(2, 'kbytes_avail', 500.0, $t, $t, 1, 300),
+		'files_total'  => new Observation(2, 'files_total', 1000.0, $t, $t, 1, 300),
+		'files_free'   => new Observation(2, 'files_free', 0.0, $t, $t, 1, 300),
+	]);
+
+	// Healthy OST + MDT with null kbytes_free but 100% inode usage.
+	$withHealthyOst = ImbalanceAnalyzer::analyze([
+		imb_target('scratch-OST0000', 1000.0, 600.0, 600.0, 1000.0, 900.0, $t),
+		$mdt,
+	], 300, 20, $t);
+
+	expect($withHealthyOst['mdt_inode_max_pct'])->toBe(100.0)
+		->and($withHealthyOst['severity'])->toBe('critical');
+
+	// Stale OST + fresh exhausted MDT must escalate to critical instead of unknown.
+	$withStaleOst = ImbalanceAnalyzer::analyze([
+		imb_target('scratch-OST0000', 1000.0, 600.0, 600.0, 1000.0, 900.0, $t - 301),
+		$mdt,
+	], 300, 20, $t);
+
+	expect($withStaleOst['mdt_inode_max_pct'])->toBe(100.0)
+		->and($withStaleOst['severity'])->toBe('critical');
+
+	// MDT-only with 100% inode usage must also escalate to critical instead of ok.
+	$mdtOnly = ImbalanceAnalyzer::analyze([$mdt], 300, 20, $t);
+	expect($mdtOnly['mdt_inode_max_pct'])->toBe(100.0)
+		->and($mdtOnly['severity'])->toBe('critical');
+
+	// Stale OST + healthy MDT still preserves unknown.
+	$staleOstHealthyMdt = ImbalanceAnalyzer::analyze([
+		imb_target('scratch-OST0000', 1000.0, 600.0, 600.0, 1000.0, 900.0, $t - 301),
+		imb_target('scratch-MDT0000', 500.0, 400.0, 400.0, 1000.0, 900.0, $t),
+	], 300, 20, $t);
+
+	expect($staleOstHealthyMdt['severity'])->toBe('unknown');
+});
+
 it('handles a 500-OST and 8-MDT scale fixture accurately', function () {
 	$targets = [];
 

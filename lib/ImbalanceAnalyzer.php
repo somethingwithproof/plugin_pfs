@@ -45,6 +45,7 @@ final class ImbalanceAnalyzer {
 	 * @param list<SummaryTarget> $targets
 	 * @param int                 $interval
 	 * @param int                 $topK
+	 * @param ?int                $now      optional current Unix timestamp for absolute freshness checks
 	 *
 	 * @return array{
 	 *   severity: string,
@@ -68,7 +69,7 @@ final class ImbalanceAnalyzer {
 	 *   targets: list<array{name: string, type: string, presence: string, condition: string, fill_pct: ?float, inode_pct: ?float, headroom_pct: ?float, kbytes_avail: ?float, status_flags: list<string>}>
 	 * }
 	 */
-	public static function analyze(array $targets, int $interval, int $topK = TopKTracker::DEFAULT_K): array {
+	public static function analyze(array $targets, int $interval, int $topK = TopKTracker::DEFAULT_K, ?int $now = null): array {
 		$interval = max(1, $interval);
 		$newest   = 0;
 
@@ -83,6 +84,8 @@ final class ImbalanceAnalyzer {
 				}
 			}
 		}
+
+		$reference = $now !== null ? max($now, $newest) : $newest;
 
 		$consideredCount = 0;
 		$ostCount        = 0;
@@ -121,15 +124,20 @@ final class ImbalanceAnalyzer {
 			$fTotalObs = $target->values['files_total'] ?? null;
 			$fFreeObs  = $target->values['files_free'] ?? null;
 
-			$fresh    = $target->presence === Presence::Present
-				&& $totalObs !== null
-				&& $totalObs->observedAt > 0
-				&& ($newest - $totalObs->observedAt) < $interval;
-			$fillPct  = $fresh ? UsedPercent::space($totalObs->value, $freeObs?->value, $availObs?->value) : null;
-			$inodePct = $fresh ? UsedPercent::inodes($fTotalObs?->value, $fFreeObs?->value) : null;
-			$headroom = $fillPct === null ? null : max(0.0, round(100.0 - $fillPct, 2));
-			$availKb  = $fresh ? $availObs?->value : null;
-			$flags    = self::statusFlags($target->condition, $fillPct, $inodePct, $availKb, $fFreeObs?->value);
+			$present      = $target->presence === Presence::Present;
+			$bytesFresh   = $present
+				&& self::isFresh($totalObs, $reference, $interval)
+				&& self::isFresh($freeObs, $reference, $interval)
+				&& self::isFresh($availObs, $reference, $interval);
+			$inodesFresh  = $present
+				&& self::isFresh($fTotalObs, $reference, $interval)
+				&& self::isFresh($fFreeObs, $reference, $interval);
+			$fillPct      = $bytesFresh ? UsedPercent::space($totalObs?->value, $freeObs?->value, $availObs?->value) : null;
+			$inodePct     = $inodesFresh ? UsedPercent::inodes($fTotalObs?->value, $fFreeObs?->value) : null;
+			$headroom     = $fillPct === null ? null : max(0.0, round(100.0 - $fillPct, 2));
+			$availKb      = $bytesFresh ? $availObs?->value : null;
+			$filesFreeVal = ($present && self::isFresh($fFreeObs, $reference, $interval)) ? $fFreeObs?->value : null;
+			$flags        = self::statusFlags($target->condition, $fillPct, $inodePct, $availKb, $filesFreeVal);
 
 			$targetDetails[] = [
 				'name'         => $target->id->name(),
@@ -142,6 +150,10 @@ final class ImbalanceAnalyzer {
 				'kbytes_avail' => $availKb,
 				'status_flags' => $flags,
 			];
+
+			if (!$isOst && $inodePct !== null && ($mdtInodeMax === null || $inodePct > $mdtInodeMax)) {
+				$mdtInodeMax = $inodePct;
+			}
 
 			if ($fillPct === null) {
 				if ($isOst) {
@@ -183,10 +195,6 @@ final class ImbalanceAnalyzer {
 			} else {
 				if ($mdtFillMax === null || $fillPct > $mdtFillMax) {
 					$mdtFillMax = $fillPct;
-				}
-
-				if ($inodePct !== null && ($mdtInodeMax === null || $inodePct > $mdtInodeMax)) {
-					$mdtInodeMax = $inodePct;
 				}
 			}
 		}
@@ -275,6 +283,21 @@ final class ImbalanceAnalyzer {
 	}
 
 	/**
+	 * Check whether an observation exists and falls within one interval of the reference time.
+	 *
+	 * @param ?Observation $observation
+	 * @param int          $reference
+	 * @param int          $interval
+	 *
+	 * @return bool
+	 */
+	private static function isFresh(?Observation $observation, int $reference, int $interval): bool {
+		return $observation !== null
+			&& $observation->observedAt > 0
+			&& ($reference - $observation->observedAt) < $interval;
+	}
+
+	/**
 	 * Classify severity.
 	 *
 	 * @param ?float $fillMax
@@ -287,12 +310,8 @@ final class ImbalanceAnalyzer {
 	 * @return string
 	 */
 	private static function classifySeverity(?float $fillMax, ?float $spread, ?float $mdtFillMax, ?float $mdtInodeMax, int $missing, int $ostCount): string {
-		if ($ostCount === 0 || $fillMax === null) {
-			return $missing > 0 ? 'unknown' : 'ok';
-		}
-
 		if (
-			$fillMax >= self::DEFAULT_CRIT_FILL_PCT
+			($fillMax !== null && $fillMax >= self::DEFAULT_CRIT_FILL_PCT)
 			|| ($spread !== null && $spread >= self::DEFAULT_CRIT_SPREAD_PCT)
 			|| ($mdtFillMax !== null && $mdtFillMax >= self::DEFAULT_CRIT_FILL_PCT)
 			|| ($mdtInodeMax !== null && $mdtInodeMax >= self::DEFAULT_CRIT_FILL_PCT)
@@ -301,12 +320,19 @@ final class ImbalanceAnalyzer {
 		}
 
 		if (
-			$fillMax >= self::DEFAULT_WARN_FILL_PCT
+			($fillMax !== null && $fillMax >= self::DEFAULT_WARN_FILL_PCT)
 			|| ($spread !== null && $spread >= self::DEFAULT_WARN_SPREAD_PCT)
 			|| ($mdtFillMax !== null && $mdtFillMax >= self::DEFAULT_WARN_FILL_PCT)
 			|| ($mdtInodeMax !== null && $mdtInodeMax >= self::DEFAULT_WARN_FILL_PCT)
-			|| $missing > 0
 		) {
+			return 'warning';
+		}
+
+		if ($ostCount === 0 || $fillMax === null) {
+			return $missing > 0 ? 'unknown' : 'ok';
+		}
+
+		if ($missing > 0) {
 			return 'warning';
 		}
 

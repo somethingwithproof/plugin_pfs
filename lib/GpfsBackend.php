@@ -120,7 +120,9 @@ final class GpfsBackend implements Backend {
 	 * @return NodeReport
 	 */
 	public function parse(string $output): NodeReport {
-		$rpcLatency = new RpcLatencyMetrics();
+		$rpcLatency  = new RpcLatencyMetrics();
+		/** @var array{nodeName: ?string, nodeTotals: ?array<string, ?float>, filesystems: array<string, array<string, ?float>>} $nodeIoState */
+		$nodeIoState = ['nodeName' => null, 'nodeTotals' => null, 'filesystems' => []];
 
 		return FramedReportParser::parseReport(
 			$output,
@@ -128,9 +130,9 @@ final class GpfsBackend implements Backend {
 			self::END,
 			self::MAX_SECTIONS,
 			$this->values(),
-			function (string $section, array $body, array &$targets, int &$rejected, bool &$partial) use ($rpcLatency): bool {
-				if ($section === 'mmpmon_fs_io_s') {
-					$this->parseMmpmon($body, $targets, $rejected, $partial);
+			function (string $section, array $body, array &$targets, int &$rejected, bool &$partial) use ($rpcLatency, &$nodeIoState): bool {
+				if ($section === 'mmpmon_fs_io_s' || $section === 'mmpmon_io_s') {
+					$this->parseMmpmon($body, $nodeIoState, $rejected, $partial);
 
 					return true;
 				}
@@ -192,17 +194,37 @@ final class GpfsBackend implements Backend {
 					pagepoolHitPct: $hitCount > 0 ? round($hitSum / $hitCount, 2) : null,
 				);
 			},
+			static function () use (&$nodeIoState): ?NodeIoMetrics {
+				if ($nodeIoState['nodeTotals'] === null && $nodeIoState['filesystems'] === []) {
+					return null;
+				}
+
+				ksort($nodeIoState['filesystems']);
+
+				return new NodeIoMetrics(
+					$nodeIoState['nodeName'],
+					$nodeIoState['nodeTotals'],
+					$nodeIoState['filesystems'],
+				);
+			},
 		);
 	}
 
 	/**
-	 * Parse mmpmon -p -s fs_io_s lines (Table 8, docs/research/mmpmon.md).
+	 * Parse mmpmon -p -s fs_io_s and io_s lines (Tables 8-9, docs/research/mmpmon.md).
 	 * Rejects non-zero _rc_ or any reset response (REQ-GPFS-001, REQ-GPFS-002).
 	 *
-	 * @param list<string>                                                                                                                                                                     $lines
-	 * @param array<string, array{id: TargetId, values: array<string, ?float>, condition: Condition, start: ?string, recovery?: ?string, recovery_duration_s?: ?float, evicted_clients?: ?int}> $targets
+	 * Stores node-local counters separately from shared mmdf pool/NSD targets so
+	 * multiple GPFS nodes reporting the same filesystem never collide in
+	 * InventoryReconciler::reconcile(), and handles native _io_s_ records
+	 * without requiring _fs_.
+	 *
+	 * @param list<string>                                                                                                           $lines
+	 * @param array{nodeName: ?string, nodeTotals: ?array<string, ?float>, filesystems: array<string, array<string, ?float>>}        $nodeIoState
+	 * @param int                                                                                                                    $rejected
+	 * @param bool                                                                                                                   $partial
 	 */
-	private function parseMmpmon(array $lines, array &$targets, int &$rejected, bool &$partial): void {
+	private function parseMmpmon(array $lines, array &$nodeIoState, int &$rejected, bool &$partial): void {
 		foreach ($lines as $rawLine) {
 			$line = trim($rawLine);
 
@@ -259,6 +281,29 @@ final class GpfsBackend implements Backend {
 				continue;
 			}
 
+			$counters = [
+				'read_bytes'   => self::uint($kv['_br_'] ?? null),
+				'write_bytes'  => self::uint($kv['_bw_'] ?? null),
+				'read_ops'     => self::uint($kv['_rdc_'] ?? null),
+				'write_ops'    => self::uint($kv['_wc_'] ?? null),
+				'md_open'      => self::uint($kv['_oc_'] ?? null),
+				'md_close'     => self::uint($kv['_cc_'] ?? null),
+				'md_readdir'   => self::uint($kv['_dir_'] ?? null),
+				'md_inode_upd' => self::uint($kv['_iu_'] ?? null),
+			];
+
+			$rawNode = $kv['_nn_'] ?? ($kv['_n_'] ?? '');
+
+			if ($rawNode !== '' && preg_match('/^[A-Za-z0-9._:-]{1,64}$/', $rawNode) === 1) {
+				$nodeIoState['nodeName'] = $rawNode;
+			}
+
+			if ($prefix === '_io_s_') {
+				$nodeIoState['nodeTotals'] = $counters;
+
+				continue;
+			}
+
 			$fs = $kv['_fs_'] ?? '';
 
 			if (preg_match($this->filesystemPattern(), $fs) !== 1) {
@@ -267,26 +312,7 @@ final class GpfsBackend implements Backend {
 				continue;
 			}
 
-			$ostId   = new TargetId($fs, TargetType::Ost, 0);
-			$mdtId   = new TargetId($fs, TargetType::Mdt, 0);
-			$ostName = $ostId->name();
-			$mdtName = $mdtId->name();
-
-			$ost = $targets[$ostName] ?? ['id' => $ostId, 'values' => [], 'condition' => Condition::InService, 'start' => null];
-			$mdt = $targets[$mdtName] ?? ['id' => $mdtId, 'values' => [], 'condition' => Condition::InService, 'start' => null];
-
-			$ost['values']['read_bytes']  = self::uint($kv['_br_'] ?? null);
-			$ost['values']['write_bytes'] = self::uint($kv['_bw_'] ?? null);
-			$ost['values']['read_ops']    = self::uint($kv['_rdc_'] ?? null);
-			$ost['values']['write_ops']   = self::uint($kv['_wc_'] ?? null);
-
-			$mdt['values']['md_open']      = self::uint($kv['_oc_'] ?? null);
-			$mdt['values']['md_close']     = self::uint($kv['_cc_'] ?? null);
-			$mdt['values']['md_readdir']   = self::uint($kv['_dir_'] ?? null);
-			$mdt['values']['md_inode_upd'] = self::uint($kv['_iu_'] ?? null);
-
-			$targets[$ostName] = $ost;
-			$targets[$mdtName] = $mdt;
+			$nodeIoState['filesystems'][$fs] = $counters;
 		}
 	}
 

@@ -335,14 +335,16 @@ it('runs pfs_page_start() first in every page whose realm check setup.php defers
 	}
 });
 
-it('ships the node read script with its SPDX header after the shebang', function () {
-	$lines = file(pfs_root() . '/node/pfs-read.sh', FILE_IGNORE_NEW_LINES) ?: [];
+it('ships the node read scripts with their SPDX header after the shebang', function () {
+	foreach (['pfs-read.sh', 'pfs-read-gpfs.sh', 'pfs-read-beegfs.sh'] as $script) {
+		$lines = file(pfs_root() . '/node/' . $script, FILE_IGNORE_NEW_LINES) ?: [];
 
-	// REUSE-IgnoreStart
-	expect($lines[0])->toBe('#!/bin/sh')
-		->and($lines[1])->toStartWith('# SPDX-FileCopyrightText: 2026 Thomas Vincent')
-		->and($lines[2])->toBe('# SPDX-License-Identifier: GPL-2.0-or-later');
-	// REUSE-IgnoreEnd
+		// REUSE-IgnoreStart
+		expect($lines[0])->toBe('#!/bin/sh', $script)
+			->and($lines[1])->toStartWith('# SPDX-FileCopyrightText: 2026 Thomas Vincent', $script)
+			->and($lines[2])->toBe('# SPDX-License-Identifier: GPL-2.0-or-later', $script);
+		// REUSE-IgnoreEnd
+	}
 });
 
 it('contains zero cross-plugin PHP imports for doctor, api, casc, or mcp', function () {
