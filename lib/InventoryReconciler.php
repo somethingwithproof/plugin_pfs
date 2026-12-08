@@ -75,7 +75,8 @@ final class InventoryReconciler {
 			$updates[$name] = new TargetUpdate($first->id, $existing[$name] ?? null, Presence::Present, (int) array_key_first($byNode), $first);
 		}
 
-		$allNodesAnswered = $reads !== [] && !in_array(null, $reads, true);
+		$completeReads = array_filter($reads, static fn (?NodeReport $report): bool => $report !== null && $report->complete && !$report->partial);
+		$allNodesAnswered = $reads !== [] && count($completeReads) === count($reads);
 
 		foreach ($existing as $name => $target) {
 			if (isset($updates[$name]) || $target->presence === Presence::Missing) {
@@ -88,7 +89,7 @@ final class InventoryReconciler {
 			// node read this run answered and none reports it.
 			$source = $target->presence === Presence::Conflict ? 0 : $target->sourceNodeId;
 			$seenBy = $source > 0
-				? isset($reads[$source])
+				? isset($completeReads[$source])
 				: $allNodesAnswered;
 
 			if ($seenBy) {
