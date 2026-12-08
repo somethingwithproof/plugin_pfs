@@ -223,3 +223,28 @@ it('resolves relative input file paths from the caller working directory in cli/
 	expect($code)->toBe(0, $stderr)
 		->and(trim($stdout))->toBe('VALID');
 });
+
+it('marks a failed BeeGFS inventory query as partial instead of confirming an empty inventory', function (string $tool) {
+	$source = (string) file_get_contents(dirname(__DIR__, 2) . '/node/pfs-read-beegfs.sh');
+	$missing = $this->scratch->dir . '/not-installed';
+	$command = $this->scratch->file('beegfs-test', <<<'SH'
+#!/bin/sh
+case "$*" in
+	--version) echo '8.1.0' ;;
+	*storage*) echo 'target fs=beegfs id=1'; exit 2 ;;
+esac
+SH
+	, 0700);
+	$source = str_replace(
+		['BEEGFS_BIN=/usr/bin/beegfs', 'BEEGFS_CTL_BIN=/usr/bin/beegfs-ctl'],
+		['BEEGFS_BIN=' . ($tool === 'beegfs' ? $command : $missing), 'BEEGFS_CTL_BIN=' . ($tool === 'beegfs-ctl' ? $command : $missing)],
+		$source
+	);
+	$script = $this->scratch->file('read-beegfs.sh', $source, 0700);
+	$run = pfs_run_script($script);
+	$report = (new \Somethingwithproof\Pfs\BeegfsBackend())->parse($run->stdout);
+
+	expect($run->exitCode)->toBe(0)->and($report->partial)->toBeTrue()->and($report->targets)->toBe([]);
+	unlink($command);
+	expect(pfs_run_script($script)->exitCode)->not->toBe(0);
+})->with(['beegfs', 'beegfs-ctl']);

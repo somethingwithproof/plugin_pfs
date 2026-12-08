@@ -92,6 +92,7 @@ emit_bounded() {
 
 normalize_targets() {
 	awk -v fs="$BEEGFS_FS_NAME" '
+		$0 == "!! read-failed" { print; next }
 		$0 ~ /^target / { print $0; next }
 		/^[[:space:]]*[0-9]+[[:space:]]+/ {
 			id = $1
@@ -124,95 +125,57 @@ normalize_targets() {
 	'
 }
 
+normalize_version() {
+	awk '
+		$0 == "!! read-failed" { print; next }
+		!seen {
+			for (i = 1; i <= NF; i++) {
+				if ($i ~ /^[0-9]+\.[0-9][0-9A-Za-z._-]*$/) {
+					print "beegfs: " $i
+					seen = 1
+					break
+				}
+			}
+		}
+	'
+}
+
+emit_query() {
+	section=$1
+	filter=$2
+	shift 2
+	# POSIX pipelines expose the last command's exit status. Carry an
+	# upstream failure in the section even when the formatter and head succeed.
+	raw=$(
+		{ "$@" 2>/dev/null || printf '\n!! read-failed\n'; } |
+			{ "$filter" || printf '\n!! read-failed\n'; } |
+			head -c "$((MAX_SECTION + 1))"
+		printf 'x%s' "$?"
+	)
+	emit_bounded "$section" "${raw##*x}" "${raw%x*}"
+}
+
 if [ -n "$SNAPSHOT_FILE" ]; then
 	if [ -f "$SNAPSHOT_FILE" ] && [ ! -L "$SNAPSHOT_FILE" ]; then
-		head -c "$MAX_TOTAL" "$SNAPSHOT_FILE" 2>/dev/null
-		exit 0
+		exec head -c "$MAX_TOTAL" "$SNAPSHOT_FILE"
 	fi
-	printf '#pfs-beegfs 1\n!! read-failed\n#pfs-beegfs end\n'
-	exit 0
+	echo "pfs-read-beegfs: snapshot unavailable" >&2
+	exit 1
 fi
 
 printf '#pfs-beegfs 1\n'
 
 if [ -x "$BEEGFS_BIN" ]; then
-	raw=$(
-		"$BEEGFS_BIN" --version 2>/dev/null | awk '
-			{
-				for (i = 1; i <= NF; i++) {
-					if ($i ~ /^[0-9]+\.[0-9][0-9A-Za-z._-]*$/) {
-						print "beegfs: " $i
-						exit
-					}
-				}
-			}
-		' | head -c "$((MAX_SECTION + 1))"
-		printf 'x%s' "$?"
-	)
-	rc=${raw##*x}
-	body=${raw%x*}
-	if [ -n "$body" ] || [ "$rc" -ne 0 ]; then
-		emit_bounded version "$rc" "$body"
-	fi
-
-	raw=$(
-		"$BEEGFS_BIN" target list --node-type=storage --state --capacity 2>/dev/null | normalize_targets | head -c "$((MAX_SECTION + 1))"
-		printf 'x%s' "$?"
-	)
-	rc=${raw##*x}
-	body=${raw%x*}
-	if [ -n "$body" ] || [ "$rc" -ne 0 ]; then
-		emit_bounded storage_targets "$rc" "$body"
-	fi
-
-	raw=$(
-		"$BEEGFS_BIN" target list --node-type=meta --state --capacity 2>/dev/null | normalize_targets | head -c "$((MAX_SECTION + 1))"
-		printf 'x%s' "$?"
-	)
-	rc=${raw##*x}
-	body=${raw%x*}
-	if [ -n "$body" ] || [ "$rc" -ne 0 ]; then
-		emit_bounded meta_targets "$rc" "$body"
-	fi
+	emit_query version normalize_version "$BEEGFS_BIN" --version
+	emit_query storage_targets normalize_targets "$BEEGFS_BIN" target list --node-type=storage --state --capacity
+	emit_query meta_targets normalize_targets "$BEEGFS_BIN" target list --node-type=meta --state --capacity
 elif [ -x "$BEEGFS_CTL_BIN" ]; then
-	raw=$(
-		"$BEEGFS_CTL_BIN" --version 2>/dev/null | awk '
-			{
-				for (i = 1; i <= NF; i++) {
-					if ($i ~ /^[0-9]+\.[0-9][0-9A-Za-z._-]*$/) {
-						print "beegfs: " $i
-						exit
-					}
-				}
-			}
-		' | head -c "$((MAX_SECTION + 1))"
-		printf 'x%s' "$?"
-	)
-	rc=${raw##*x}
-	body=${raw%x*}
-	if [ -n "$body" ] || [ "$rc" -ne 0 ]; then
-		emit_bounded version "$rc" "$body"
-	fi
-
-	raw=$(
-		"$BEEGFS_CTL_BIN" --cfgFile="$BEEGFS_CFG_FILE" --listtargets --nodetype=storage --spaceinfo --state 2>/dev/null | normalize_targets | head -c "$((MAX_SECTION + 1))"
-		printf 'x%s' "$?"
-	)
-	rc=${raw##*x}
-	body=${raw%x*}
-	if [ -n "$body" ] || [ "$rc" -ne 0 ]; then
-		emit_bounded storage_targets "$rc" "$body"
-	fi
-
-	raw=$(
-		"$BEEGFS_CTL_BIN" --cfgFile="$BEEGFS_CFG_FILE" --listtargets --nodetype=meta --spaceinfo --state 2>/dev/null | normalize_targets | head -c "$((MAX_SECTION + 1))"
-		printf 'x%s' "$?"
-	)
-	rc=${raw##*x}
-	body=${raw%x*}
-	if [ -n "$body" ] || [ "$rc" -ne 0 ]; then
-		emit_bounded meta_targets "$rc" "$body"
-	fi
+	emit_query version normalize_version "$BEEGFS_CTL_BIN" --version
+	emit_query storage_targets normalize_targets "$BEEGFS_CTL_BIN" --cfgFile="$BEEGFS_CFG_FILE" --listtargets --nodetype=storage --spaceinfo --state
+	emit_query meta_targets normalize_targets "$BEEGFS_CTL_BIN" --cfgFile="$BEEGFS_CFG_FILE" --listtargets --nodetype=meta --spaceinfo --state
+else
+	echo "pfs-read-beegfs: no inventory tool available" >&2
+	exit 1
 fi
 
 printf '#pfs-beegfs end\n'

@@ -196,7 +196,9 @@ function plugin_pfs_upgrade(bool $grant = false): bool {
 	// only from the Plugins page or the health page, not on every request.
 	$templatesSettled = $templates->isCurrent() || ($templates->failure() !== '' && !$grant);
 
-	if ($schema->isCurrent() && $schema->recordedPluginVersion() === $info['version'] && $schema->hooksRegistered() && $templatesSettled) {
+	$metadataComplete = ($info['version'] ?? '') !== '' && ($info['author'] ?? '') !== '' && ($info['homepage'] ?? '') !== '';
+
+	if ($metadataComplete && $schema->isCurrent() && $schema->recordedPluginVersion() === $info['version'] && $schema->hooksRegistered() && $templatesSettled) {
 		return true;
 	}
 
@@ -212,6 +214,11 @@ function plugin_pfs_upgrade(bool $grant = false): bool {
 	// page reports; the plugin's own pages and reader still work.
 	if (!$templates->isCurrent() && ($grant || $templates->failure() === '')) {
 		$templates->install();
+	}
+
+	// Keep the recorded metadata intact so a repaired INFO file can finish the upgrade.
+	if (!$metadataComplete) {
+		return false;
 	}
 
 	$schema->recordPluginVersion($info['version'], $info['author'], $info['homepage']);
@@ -798,7 +805,7 @@ function pfs_doctor_register_debug_info($context = array()) {
 
 /**
  * api_register_resources hook: register Google AIP resource descriptors for
- * pfsFilesystems as plain arrays without importing plugin_api.
+ * pfsFilesystems as plain arrays without importing plugin_rest.
  *
  * @param mixed $resources
  * @return list<mixed>
