@@ -218,3 +218,13 @@ describe('inventory', function () {
 		expect(InventoryReconciler::reconcile(pfs_fs(), [3 => pfs_report([])], $existing)->updates)->toBe([]);
 	});
 });
+
+it('preserves an absent target when its last source provides only partial inventory', function () {
+	$name = 'scratch-OST0001';
+	$report = new NodeReport(true, true, true, null, [], 0, 0);
+	foreach ([Presence::Present, Presence::Conflict] as $presence) {
+		$existing = [$name => pfs_target($name, 1, $presence)];
+		$plan = InventoryReconciler::reconcile(pfs_fs(), [1 => $report], $existing);
+		expect($plan->updates)->not->toHaveKey($name);
+	}
+});

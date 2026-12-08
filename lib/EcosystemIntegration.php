@@ -501,7 +501,7 @@ final class EcosystemIntegration {
 	/**
 	 * Google AIP-compliant resource descriptors for api_register_resources.
 	 *
-	 * Plain-array registration keeps plugin_pfs 100% standalone when plugin_api
+	 * Plain-array registration keeps plugin_pfs 100% standalone when plugin_rest
 	 * is absent. Both list and get handlers enforce the View realm and Cacti
 	 * per-device permissions.
 	 *

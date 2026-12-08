@@ -31,7 +31,17 @@ pfs_boot();
 $view     = \Somethingwithproof\Pfs\Pages::VIEW[0];
 $admin    = \Somethingwithproof\Pfs\Pages::ADMIN[0];
 $operator = 'pfs_operator.php';
-api_plugin_load_realms();
+// Each simulated request starts before core has loaded the plugin's realm mappings.
+$loadRealms = static function (): void {
+	global $user_auth_realm_filenames;
+
+	foreach (\Somethingwithproof\Pfs\Pages::files() as $file) {
+		unset($user_auth_realm_filenames[$file]);
+	}
+
+	api_plugin_load_realms();
+};
+$loadRealms();
 $old = [$view => $user_auth_realm_filenames[$view], $admin => $user_auth_realm_filenames[$admin]];
 // Emulate an installed two-realm release without modifying the existing IDs.
 $operatorId = $user_auth_realm_filenames[$operator];
@@ -43,7 +53,7 @@ $user = (int) db_fetch_insert_id();
 db_execute_prepared('INSERT INTO user_auth_realm (user_id, realm_id) VALUES (?, ?)', [$user, $old[$view]]);
 $_SESSION = ['sess_user_id' => $user];
 plugin_pfs_upgrade();
-api_plugin_load_realms();
+$loadRealms();
 $result = [
 	'ids_preserved' => $old === [$view => $user_auth_realm_filenames[$view], $admin => $user_auth_realm_filenames[$admin]],
 	'viewer_grants' => array_map('intval', array_column(db_fetch_assoc_prepared('SELECT realm_id FROM user_auth_realm WHERE user_id = ?', [$user]), 'realm_id')),
@@ -51,9 +61,9 @@ $result = [
 	'hook_enabled'  => (int) db_fetch_cell("SELECT status FROM plugin_hooks WHERE name = 'pfs' AND hook = 'auth_alternate_realms'"),
 ];
 $realms = [$view => $user_auth_realm_filenames[$view], $operator => $user_auth_realm_filenames[$operator], $admin => $user_auth_realm_filenames[$admin]];
-$check  = static function () use ($user, $view, $operator, $admin): array {
+$check  = static function () use ($user, $view, $operator, $admin, $loadRealms): array {
 	$_SESSION = ['sess_user_id' => $user];
-	api_plugin_load_realms();
+	$loadRealms();
 	pfs_auth_alternate_realms();
 
 	return [api_plugin_user_realm_auth($view), api_plugin_user_realm_auth($operator), api_plugin_user_realm_auth($admin)];
@@ -67,7 +77,7 @@ foreach (['viewer' => $view, 'operator' => $operator, 'admin' => $admin] as $rol
 	foreach ([$view, $operator, $admin] as $page) {
 		$_SERVER['SCRIPT_NAME'] = '/plugins/pfs/' . $page;
 		$_SESSION = [];
-		api_plugin_load_realms();
+		$loadRealms();
 		pfs_auth_alternate_realms();
 		$deferred = $user_auth_realm_filenames[$page] === -1;
 		// Both cookie restore and Basic auth establish the user after the hook.
@@ -82,7 +92,7 @@ db_execute_prepared("UPDATE user_auth SET enabled = '' WHERE id = ?", [$user]);
 foreach ([$view, $operator, $admin] as $page) {
 	$_SERVER['SCRIPT_NAME'] = '/plugins/pfs/' . $page;
 	$_SESSION = [];
-	api_plugin_load_realms();
+	$loadRealms();
 	pfs_auth_alternate_realms();
 	$_SESSION = ['sess_user_id' => $user];
 	$current_user = db_fetch_row_prepared('SELECT * FROM user_auth WHERE id = ?', [$user]);
@@ -94,7 +104,7 @@ $result['revoked'] = $check();
 foreach ([$view, $operator, $admin] as $page) {
 	$_SERVER['SCRIPT_NAME'] = '/plugins/pfs/' . $page;
 	$_SESSION = [];
-	api_plugin_load_realms();
+	$loadRealms();
 	pfs_auth_alternate_realms();
 	$_SESSION = ['sess_user_id' => $user];
 	$current_user = db_fetch_row_prepared('SELECT * FROM user_auth WHERE id = ?', [$user]);

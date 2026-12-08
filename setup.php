@@ -805,7 +805,7 @@ function pfs_doctor_register_debug_info($context = array()) {
 
 /**
  * api_register_resources hook: register Google AIP resource descriptors for
- * pfsFilesystems as plain arrays without importing plugin_api.
+ * pfsFilesystems as plain arrays without importing plugin_rest.
  *
  * @param mixed $resources
  * @return list<mixed>
