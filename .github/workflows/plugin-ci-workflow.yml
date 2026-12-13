@@ -53,19 +53,14 @@ jobs:
       with:
         persist-credentials: false
 
-    - name: Install PHP 8.0
-      uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+    - name: Lint PHP 8.0 entry points
+      uses: somethingwithproof/.github/actions/plugin-lint@dc98562e957883b281c8280e5e2458308ebc3ac1 # main
       with:
-        php-version: '8.0'
-        coverage: none
+        paths: '*.php include/*.php locales/*.php scripts/*.php tests/bin/*.php'
 
-    - name: Lint entry points
+    - name: Check shell syntax
       run: |
         set -euo pipefail
-        php -v
-        for f in *.php include/*.php locales/*.php scripts/*.php tests/bin/*.php; do
-          php -l "$f"
-        done
         # The node read scripts run under whatever /bin/sh a node has.
         for s in node/pfs-read*.sh; do
           sh -n "$s"
@@ -132,25 +127,9 @@ jobs:
 
     # Core's release archives exclude tests/, so fetch the shared harness lock
     # at the same immutable revision the maintained plugins pin.
-    - name: Checkout shared CI tooling
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      with:
-        repository: Cacti/cacti
-        ref: f3ff777992875740e4665fedfe2eff8335f5b894
-        persist-credentials: false
-        path: ci-tools
-        sparse-checkout: |
-          tests/tools/plugin-harness
-
     - name: Install the locked Pest harness
-      run: |
-        set -euo pipefail
-        harness="$RUNNER_TEMP/cacti-plugin-harness"
-        mkdir -p "$harness"
-        cp ci-tools/tests/tools/plugin-harness/composer.json ci-tools/tests/tools/plugin-harness/composer.lock "$harness/"
-        composer --working-dir="$harness" validate --strict
-        composer --working-dir="$harness" install --no-interaction --no-progress --prefer-dist
-        echo "CACTI_PEST_BIN=$harness/vendor/bin/pest" >> "$GITHUB_ENV"
+      id: pest
+      uses: somethingwithproof/.github/actions/plugin-pest@dc98562e957883b281c8280e5e2458308ebc3ac1 # main
 
     - name: Initialize Cacti database
       run: |
@@ -174,11 +153,15 @@ jobs:
     - name: Run unit tests
       if: ${{ !(matrix.php == '8.4' && matrix.cacti == 'release/1.2.31') }}
       working-directory: cacti/plugins/pfs
+      env:
+        CACTI_PEST_BIN: ${{ steps.pest.outputs.bin }}
       run: '"$CACTI_PEST_BIN" --configuration=phpunit.xml'
 
     - name: Run unit tests with pcov coverage gate
       if: matrix.php == '8.4' && matrix.cacti == 'release/1.2.31'
       working-directory: cacti/plugins/pfs
+      env:
+        CACTI_PEST_BIN: ${{ steps.pest.outputs.bin }}
       run: |
         set -euo pipefail
         mkdir -p coverage
@@ -206,6 +189,7 @@ jobs:
     - name: Run lifecycle integration tests
       working-directory: cacti/plugins/pfs
       env:
+        CACTI_PEST_BIN: ${{ steps.pest.outputs.bin }}
         CACTI_PATH: ${{ github.workspace }}/cacti
         PFS_TEST_DATABASE: disposable
       run: '"$CACTI_PEST_BIN" --configuration=phpunit-integration.xml'
@@ -592,32 +576,14 @@ jobs:
         done
 
   workflow-lint:
-    name: Workflow lint
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-    - name: Checkout plugin
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      with:
-        persist-credentials: false
-
-    - name: Lint the workflows with actionlint and zizmor
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: sh tests/lint-workflows.sh
+    permissions:
+      contents: read
+    uses: somethingwithproof/.github/.github/workflows/plugin-workflow-lint.yml@dc98562e957883b281c8280e5e2458308ebc3ac1 # main
 
   reuse:
-    name: REUSE compliance
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-    - name: Checkout plugin
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      with:
-        persist-credentials: false
-
-    - name: Lint licensing metadata
-      run: pipx run --spec 'reuse[charset-normalizer]==6.3.0' reuse lint
+    permissions:
+      contents: read
+    uses: somethingwithproof/.github/.github/workflows/plugin-reuse.yml@dc98562e957883b281c8280e5e2458308ebc3ac1 # main
 
   ci-ok:
     name: ci-ok
