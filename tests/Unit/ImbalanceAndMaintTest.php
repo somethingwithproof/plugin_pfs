@@ -114,6 +114,35 @@ it('detects skewed OSTs, status flags, and critical severity', function () {
 		->and($flagsByName)->not->toHaveKey('scratch-OST0005');
 });
 
+it('distinguishes rounded 100% fill from exhausted blocks and inodes', function () {
+	$result = ImbalanceAnalyzer::analyze([
+		imb_target('scratch-OST0000', 1000.0, 10.0, 5.0, 1000.0, 5.0),
+		imb_target('scratch-OST0001', 1000.0, 10.0, 0.0, 1000.0, 5.0),
+		imb_target('scratch-MDT0000', 1000.0, 10.0, 5.0, 1000.0, 0.0),
+	], 300);
+
+	$flags = array_column($result['top_skewed_targets'], 'status_flags', 'name');
+
+	expect($result['fill_max_pct'])->toBe(100.0)
+		->and($result['targets'][0]['inode_pct'])->toBe(100.0)
+		->and($result['severity'])->toBe('critical')
+		->and($flags['scratch-OST0000'])->toBe([])
+		->and($flags['scratch-OST0001'])->toBe(['out_of_space'])
+		->and($flags['scratch-MDT0000'])->toBe(['out_of_inodes']);
+});
+
+it('honors an explicit out-of-space condition only for present targets', function () {
+	$result = ImbalanceAnalyzer::analyze([
+		imb_target('scratch-OST0000', 1000.0, 30.0, 20.0, condition: Condition::OutOfSpace),
+		imb_target('scratch-OST0001', 1000.0, 0.0, 0.0, presence: Presence::Missing, condition: Condition::OutOfSpace),
+		imb_target('scratch-OST0002', 1000.0, 0.0, 0.0, presence: Presence::Conflict, condition: Condition::OutOfSpace),
+	], 300);
+
+	expect($result['targets'][0]['status_flags'])->toBe(['out_of_space'])
+		->and($result['targets'][1]['status_flags'])->toBe([])
+		->and($result['targets'][2]['status_flags'])->toBe([]);
+});
+
 it('enforces REQ-CAP-004 1-interval freshness and reports missing targets when an OST is stale or absent', function () {
 	$result = ImbalanceAnalyzer::analyze([
 		imb_target('scratch-OST0000', 1000.0, 500.0, 500.0, 1000.0, 900.0, 1800000000),

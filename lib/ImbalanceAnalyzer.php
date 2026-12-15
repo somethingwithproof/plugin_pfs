@@ -137,7 +137,7 @@ final class ImbalanceAnalyzer {
 			$headroom     = $fillPct === null ? null : max(0.0, round(100.0 - $fillPct, 2));
 			$availKb      = $bytesFresh ? $availObs?->value : null;
 			$filesFreeVal = ($present && self::isFresh($fFreeObs, $reference, $interval)) ? $fFreeObs?->value : null;
-			$flags        = self::statusFlags($target->condition, $fillPct, $inodePct, $availKb, $filesFreeVal);
+			$flags        = self::statusFlags($target, $availKb, $filesFreeVal);
 
 			$targetDetails[] = [
 				'name'         => $target->id->name(),
@@ -250,18 +250,18 @@ final class ImbalanceAnalyzer {
 	}
 
 	/**
-	 * Target status flags (REQ-CAP-005).
+	 * Target status flags (REQ-CAP-005). The displayed percentages round up
+	 * to 100 even when blocks or inodes remain.
 	 *
-	 * @param Condition $condition
-	 * @param ?float    $fillPct
-	 * @param ?float    $inodePct
-	 * @param ?float    $availKb
-	 * @param ?float    $filesFree
+	 * @param SummaryTarget $target
+	 * @param ?float        $availKb
+	 * @param ?float        $filesFree
 	 *
 	 * @return list<string>
 	 */
-	private static function statusFlags(Condition $condition, ?float $fillPct, ?float $inodePct, ?float $availKb, ?float $filesFree): array {
-		$flags = [];
+	private static function statusFlags(SummaryTarget $target, ?float $availKb, ?float $filesFree): array {
+		$flags     = [];
+		$condition = $target->condition;
 
 		if ($condition === Condition::Degraded) {
 			$flags[] = 'degraded';
@@ -271,11 +271,11 @@ final class ImbalanceAnalyzer {
 			$flags[] = 'readonly';
 		}
 
-		if ($fillPct === 100.0 || ($availKb !== null && $availKb === 0.0)) {
+		if ($availKb === 0.0 || ($target->presence === Presence::Present && $condition === Condition::OutOfSpace)) {
 			$flags[] = 'out_of_space';
 		}
 
-		if ($inodePct === 100.0 || ($filesFree !== null && $filesFree === 0.0)) {
+		if ($filesFree === 0.0) {
 			$flags[] = 'out_of_inodes';
 		}
 

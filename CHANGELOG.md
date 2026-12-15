@@ -27,6 +27,7 @@ Phase 1, Lustre observation. Not released: pilots on real filesystems, the exter
 
 ### Fixed
 
+- The imbalance report no longer flags exhausted space or inodes just because fill rounded up to 100%. A present target can also report an explicit out-of-space condition.
 - The summary keeps reporting the age of the last capacity observation when every target disappears, so an outage can still trigger the age threshold.
 - Upgrade instructions now call out recreating the Throughput and Metadata graphs to add the rate gauges, and preserving any needed history first.
 - A rate gauge was served from a counter read that was no longer current while the capacity read the summary time comes from still was; each rate now also needs its own counter read to be current.
