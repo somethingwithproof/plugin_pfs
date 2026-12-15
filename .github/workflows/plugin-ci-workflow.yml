@@ -54,7 +54,7 @@ jobs:
         persist-credentials: false
 
     - name: Lint PHP 8.0 entry points
-      uses: somethingwithproof/.github/actions/plugin-lint@dc98562e957883b281c8280e5e2458308ebc3ac1 # main
+      uses: somethingwithproof/.github/actions/plugin-lint@110dcf903fe4824a8844bc9c320ae3f99805f8f7 # v1.1.0
       with:
         paths: '*.php include/*.php locales/*.php scripts/*.php tests/bin/*.php'
 
@@ -129,7 +129,7 @@ jobs:
     # at the same immutable revision the maintained plugins pin.
     - name: Install the locked Pest harness
       id: pest
-      uses: somethingwithproof/.github/actions/plugin-pest@dc98562e957883b281c8280e5e2458308ebc3ac1 # main
+      uses: somethingwithproof/.github/actions/plugin-pest@110dcf903fe4824a8844bc9c320ae3f99805f8f7 # v1.1.0
 
     - name: Initialize Cacti database
       run: |
@@ -578,12 +578,12 @@ jobs:
   workflow-lint:
     permissions:
       contents: read
-    uses: somethingwithproof/.github/.github/workflows/plugin-workflow-lint.yml@dc98562e957883b281c8280e5e2458308ebc3ac1 # main
+    uses: somethingwithproof/.github/.github/workflows/plugin-workflow-lint.yml@110dcf903fe4824a8844bc9c320ae3f99805f8f7 # v1.1.0
 
   reuse:
     permissions:
       contents: read
-    uses: somethingwithproof/.github/.github/workflows/plugin-reuse.yml@dc98562e957883b281c8280e5e2458308ebc3ac1 # main
+    uses: somethingwithproof/.github/.github/workflows/plugin-reuse.yml@110dcf903fe4824a8844bc9c320ae3f99805f8f7 # v1.1.0
 
   ci-ok:
     name: ci-ok
