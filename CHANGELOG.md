@@ -27,6 +27,7 @@ Phase 1, Lustre observation. Not released: pilots on real filesystems, the exter
 
 ### Fixed
 
+- The summary keeps reporting the age of the last capacity observation when every target disappears, so an outage can still trigger the age threshold.
 - Upgrade instructions now call out recreating the Throughput and Metadata graphs to add the rate gauges, and preserving any needed history first.
 - A rate gauge was served from a counter read that was no longer current while the capacity read the summary time comes from still was; each rate now also needs its own counter read to be current.
 - Uninstall now clears mappings for remotely soft-deleted devices before it forgets their ownership, and stops if mapping reads or writes fail.
