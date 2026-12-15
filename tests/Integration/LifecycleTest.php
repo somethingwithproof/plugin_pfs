@@ -354,6 +354,15 @@ it('reads only due, enabled nodes of its own poller and keeps unknown apart from
 		->and($r['zeros_from_failure'])->toBe(0);
 });
 
+it('keeps data age through complete reads without targets and resets it on recovery', function () {
+	lifecycle('install');
+	$r = lifecycle('reader_flow', 'outage')['result'];
+
+	expect($r['outage'][0])->toContain('fill_max_pct:U')->toEndWith('age:300')
+		->and($r['outage'][1])->toContain('read_bytes:U')->toEndWith('age:1200')
+		->and($r['recovered'])->toContain('fill_max_pct:100')->toEndWith('age:0');
+});
+
 it('is not due again inside the interval', function () {
 	lifecycle('install');
 

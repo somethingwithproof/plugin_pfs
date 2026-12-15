@@ -31,6 +31,8 @@ use Somethingwithproof\Pfs\NodeRead;
 use Somethingwithproof\Pfs\NodeSources;
 use Somethingwithproof\Pfs\ReadError;
 use Somethingwithproof\Pfs\Settings;
+use Somethingwithproof\Pfs\SummaryRepository;
+use Somethingwithproof\Pfs\SummaryScript;
 
 include_once($config['base_path'] . '/plugins/pfs/setup.php');
 pfs_boot();
@@ -119,6 +121,28 @@ $result['zero1']        = flow_value('scratch-OST0001', 'kbytes_avail');
 $result['bytes1']       = flow_value('scratch-OST0001', 'read_bytes');
 $result['health_oss02'] = flow_health('oss02');
 $result['zeros_from_failure'] = (int) db_fetch_cell_prepared('SELECT COUNT(*) FROM plugin_pfs_observation WHERE source_node_id = ?', array($ids['oss02']));
+
+if ($argument === 'outage') {
+	$summaries = new SummaryRepository(false);
+
+	foreach (array('oss01', 'oss02', 'mds01') as $node) {
+		$source->answer($ids[$node], "#pfs-read 1\n#pfs-read end\n");
+	}
+
+	foreach (array(300, 900) as $step) {
+		$clock->advance($step);
+		flow_run($clock, $source);
+		$result['outage'][] = SummaryScript::format($summaries->find($fs), 300, $clock);
+	}
+
+	$clock->advance(300);
+	$source->answer($ids['oss01'], $oss);
+	$source->answer($ids['mds01'], $mds);
+	flow_run($clock, $source);
+	$result['recovered'] = SummaryScript::format($summaries->find($fs), 300, $clock);
+
+	return;
+}
 
 // 2. A minute later nothing is due.
 $clock->advance(60);

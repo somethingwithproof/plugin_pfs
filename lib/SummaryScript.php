@@ -68,7 +68,12 @@ final class SummaryScript {
 	 * @return string
 	 */
 	public static function format(?Summary $summary, int $interval, Clock $clock): string {
-		$freshness = $summary === null ? Freshness::Never : (new FreshnessEvaluator($clock))->evaluate($summary->observedAt, $interval);
+		// With no contributing targets the retained timestamp is for age
+		// alone. It cannot make counts or unrelated counters current.
+		$missing   = $summary?->value('targets_missing');
+		$freshness = $summary === null || ($missing !== null && $missing === $summary->value('targets_total'))
+			? Freshness::Never
+			: (new FreshnessEvaluator($clock))->evaluate($summary->observedAt, $interval);
 		$pairs     = [];
 
 		foreach (Summary::GAUGES as $name) {

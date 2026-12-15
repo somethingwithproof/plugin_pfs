@@ -371,8 +371,25 @@ describe('summary input', function () {
 			->and($never)->toContain('fill_max_pct:U')->toContain('age:U');
 	});
 
+	it('keeps age increasing through empty capacity reads without serving other metrics', function () use ($summary) {
+		$last = $summary(SUM_T);
+
+		foreach ([300, 600, 1200] as $elapsed) {
+			$now    = SUM_T + $elapsed;
+			$target = sum_target('scratch-OST0000', ['read_bytes' => 900.0 + $elapsed], $now);
+			$last   = SummaryCalculator::calculate([$target], $last, 300, $now);
+			$answer = SummaryScript::format($last, 300, new FixedClock($now));
+
+			expect($answer)->toEndWith('age:' . $elapsed)
+				->and($answer)->toContain('fill_max_pct:U')
+				->and($answer)->toContain('read_bytes:U')
+				->and($answer)->toContain('read_bytes_rate:U');
+		}
+	});
+
 	it('serves a rate only while the counter it comes from is current, even when capacity is', function () {
 		$values = array_fill_keys(array_merge(Summary::GAUGES, Summary::COUNTERS, Summary::RATES), 1.0);
+		$values['targets_missing'] = 0.0;
 		$at     = ['read_bytes' => SUM_T, 'write_bytes' => SUM_T + 299, 'md_ops' => 0];
 		$answer = SummaryScript::format(new Summary($values, [], SUM_T + 299, SUM_T + 299, $at), 300, new FixedClock(SUM_T + 460));
 

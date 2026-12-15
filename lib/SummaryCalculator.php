@@ -234,6 +234,11 @@ final class SummaryCalculator {
 			$values[$counter . Summary::RATE_SUFFIX] = self::rate($counter, $values[$counter], $members[$counter], $at[$counter], $previous, $interval);
 		}
 
+		// An empty read must not reset the age of the last usable summary.
+		if ($contributors === 0 && $previous !== null) {
+			$oldest = $previous->observedAt;
+		}
+
 		return new Summary($values, $members, $oldest, $now, $at);
 	}
 
