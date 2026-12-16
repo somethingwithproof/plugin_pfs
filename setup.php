@@ -745,7 +745,15 @@ function pfs_replicate_out($data) {
  * @return mixed
  */
 function pfs_remote_agent($data) {
-	if (!pfs_boot() || !is_array($data)) {
+	if (!pfs_boot()) {
+		return $data;
+	}
+
+	if (is_string($data)) {
+		return pfs_serve_remote_action($data);
+	}
+
+	if (!is_array($data)) {
 		return $data;
 	}
 
@@ -758,6 +766,53 @@ function pfs_remote_agent($data) {
 	}
 
 	return $data;
+}
+
+/**
+ * Cacti passes the action name alone and expects the hook to print the response.
+ *
+ * @param string $action
+ * @return bool|string True if handled, otherwise the action for the next hook.
+ */
+function pfs_serve_remote_action(string $action): bool|string {
+	global $config;
+
+	if ($action !== 'pfs_inventory' && $action !== 'pfs_health') {
+		return $action;
+	}
+
+	// A zero poller ID would select every collector.
+	$local = $config['poller_id'] ?? null;
+
+	if (!is_int($local) && !is_string($local)) {
+		return $action;
+	}
+
+	$pollerId = filter_var($local, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+
+	if ($pollerId === false) {
+		return $action;
+	}
+
+	$result = pfs_ecosystem()->handleRemoteAgent($action, $pollerId);
+
+	if ($result === null) {
+		return $action;
+	}
+
+	$json = json_encode($result, JSON_UNESCAPED_SLASHES);
+
+	if ($json === false) {
+		return $action;
+	}
+
+	if (!headers_sent()) {
+		header('Content-Type: application/json; charset=UTF-8');
+	}
+
+	print $json;
+
+	return true;
 }
 
 /**
