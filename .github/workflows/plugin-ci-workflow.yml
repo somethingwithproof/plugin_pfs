@@ -222,6 +222,18 @@ jobs:
       working-directory: cacti/plugins/pfs
       run: sh locales/build_gettext.sh --check
 
+    - name: Verify translations in the release archive
+      if: matrix.php == '8.4' && matrix.cacti == 'release/1.2.31'
+      working-directory: cacti/plugins/pfs
+      run: |
+        set -euo pipefail
+        python3 tests/check_translations.py
+        stage=$(mktemp -d "$RUNNER_TEMP/pfs-archive.XXXXXXXX")
+        git archive --format=tar.gz --prefix=pfs/ HEAD | tar -xzf - -C "$stage"
+        cd "$stage/pfs"
+        test ! -e tests
+        sh locales/build_gettext.sh --check
+
     - name: Run Cacti poller
       working-directory: cacti
       run: |
