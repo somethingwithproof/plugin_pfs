@@ -670,7 +670,7 @@ final class CascProvider {
 			if ($fs->enabled() && $inMaint !== true) {
 				if ($imbalance['severity'] === 'critical' || $fsFailed > 0) {
 					$critical = true;
-				} elseif ($imbalance['severity'] === 'warning') {
+				} elseif ($imbalance['severity'] === 'warning' || $imbalance['severity'] === 'unknown') {
 					$warning = true;
 				}
 			}

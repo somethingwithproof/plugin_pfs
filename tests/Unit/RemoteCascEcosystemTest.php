@@ -637,8 +637,12 @@ it('scopes remote pfs_health to calling poller, excludes inactive node failures 
 			->and($imb['filesystems'][0]['severity'])->toBe('unknown');
 
 		$cascHealth = pfs_test_casc($clock, static fn (int $hostId): bool => $hostId === 100)->health();
-		expect($cascHealth['filesystems'][0]['fill_spread_pct'])->toBeNull()
+		expect($cascHealth['status'])->toBe('ok')
+			->and($cascHealth['filesystems'][0]['fill_spread_pct'])->toBeNull()
 			->and($cascHealth['filesystems'][0]['missing_targets'])->toBe(2);
+		$checks = array_column($eco->doctorChecks(), null, 'id');
+		expect($checks['pfs.capacity_imbalance']['status'])->toBe('ok')
+			->and($checks['pfs.capacity_imbalance']['message'])->not->toContain('unknown capacity');
 
 		// When maintenance ends on the enabled filesystem, its failed node escalates status to degraded.
 		$activeEco = pfs_test_ecosystem(
@@ -666,6 +670,72 @@ it('scopes remote pfs_health to calling poller, excludes inactive node failures 
 		$GLOBALS['__pfs_db_rows'] = [];
 	}
 })->with(['old observations' => [-301], 'collector clock ahead' => [301]]);
+
+it('warns when active capacity expires after a successful read and clears on recovery', function (bool $secondNode) {
+	$now   = 1800001000;
+	$clock = new FixedClock($now);
+	$rows  = [
+		'FROM plugin_pfs_filesystem' => [
+			['id' => 1, 'name' => 'scratch', 'backend' => 'lustre', 'poller_id' => 2, 'expected_interval' => 300, 'admin_state' => 'enabled', 'host_id' => 100],
+		],
+		'FROM plugin_pfs_node_health' => [],
+		'FROM plugin_pfs_node'        => [],
+		'FROM plugin_pfs_target'      => [],
+		'FROM plugin_pfs_observation' => [],
+	];
+
+	foreach ($secondNode ? [1 => $now, 2 => $now + 1] : [1 => $now] as $id => $read) {
+		$rows['FROM plugin_pfs_node_health'][] = ['node_id' => $id, 'last_attempt' => $read, 'last_success' => $read, 'outcome' => 'completed'];
+		$rows['FROM plugin_pfs_node'][] = ['id' => $id, 'filesystem_id' => 1, 'name' => 'oss' . $id, 'role' => 'oss', 'poller_id' => 2, 'endpoint' => 'oss' . $id . '.example', 'port' => 22, 'ssh_user' => 'pfsread', 'access_method' => 'ssh', 'admin_state' => 'enabled'];
+		$rows['FROM plugin_pfs_target'][] = ['id' => $id, 'filesystem_id' => 1, 'name' => 'scratch-OST000' . $id, 'type' => 'ost', 'target_index' => $id, 'review' => 'accepted', 'presence' => 'present', 'condition_state' => 'in_service', 'source_node_id' => $id, 'first_seen' => $read, 'last_seen' => $read];
+
+		foreach (['kbytes_total' => 1000.0, 'kbytes_free' => 800.0, 'kbytes_avail' => 800.0] as $metric => $value) {
+			$rows['FROM plugin_pfs_observation'][] = ['target_id' => $id, 'metric' => $metric, 'value' => $value, 'observed_at' => $read, 'ingested_at' => $read, 'source_node_id' => $id, 'expected_interval' => 300, 'continuity' => 'continuous'];
+		}
+	}
+
+	$GLOBALS['__pfs_db_rows'] = $rows;
+
+	try {
+		$eco = pfs_test_ecosystem(
+			$clock,
+			static fn (int $userId): bool => $userId === 7,
+			static fn (int $userId, int $hostId): bool => $hostId === 100,
+		);
+		$getHealth = $eco->abilities()['pfs-get-health']['execute'];
+
+		$clock->advance(299);
+		expect($getHealth(7)['status'])->toBe('ok')
+			->and($eco->handleRemoteAgent('pfs_health')['status'])->toBe('ok');
+
+		$clock->advance(1);
+		$scoped = $eco->handleRemoteAgent('pfs_health', 2);
+		$health = $getHealth(7);
+		$report = $eco->handleRemoteAgent('pfs_health');
+		$checks = array_column($eco->doctorChecks(), null, 'id');
+		expect($scoped)->not->toHaveKey('status')
+			->and($scoped['filesystems'][0]['severity'])->toBe('unknown')
+			->and($scoped['filesystems'][0]['missing_targets'])->toBe(1)
+			->and($scoped['filesystems'][0]['fill_max_pct'])->toBeNull()
+			->and($report['summary']['nodes_total'])->toBe($secondNode ? 2 : 1)
+			->and($report['summary']['nodes_failed'])->toBe(0)
+			->and($report['summary']['filesystems_imbalanced'])->toBe(0)
+			->and($health['filesystemsImbalanced'])->toBe(0)
+			->and([$report['status'], $health['status'], $checks['pfs.capacity_imbalance']['status']])->toBe(['warning', 'warning', 'warn'])
+			->and($checks['pfs.capacity_imbalance']['message'])->toContain('1 with unknown capacity');
+
+		foreach (array_keys($rows['FROM plugin_pfs_observation']) as $i) {
+			$GLOBALS['__pfs_db_rows']['FROM plugin_pfs_observation'][$i]['observed_at'] = $clock->now();
+			$GLOBALS['__pfs_db_rows']['FROM plugin_pfs_observation'][$i]['ingested_at'] = $clock->now();
+		}
+
+		expect($getHealth(7)['status'])->toBe('ok')
+			->and($eco->handleRemoteAgent('pfs_health')['status'])->toBe('ok')
+			->and(array_column($eco->doctorChecks(), 'status', 'id')['pfs.capacity_imbalance'])->toBe('ok');
+	} finally {
+		$GLOBALS['__pfs_db_rows'] = [];
+	}
+})->with(['only node expires' => [false], 'one of two nodes expires' => [true]]);
 
 it('evaluates pfs_user_view_allowed against the supplied userId rather than the session user', function () {
 	$bootstrap = dirname(__DIR__) . '/bootstrap-unit.php';

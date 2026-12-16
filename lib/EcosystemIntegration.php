@@ -266,7 +266,7 @@ final class EcosystemIntegration {
 						if ($fs->enabled() && $maint !== true) {
 							if ($analysis['severity'] === 'critical' || ($failedByFs[$fs->id] ?? 0) > 0) {
 								$critical = true;
-							} elseif ($analysis['severity'] === 'warning') {
+							} elseif ($analysis['severity'] === 'warning' || $analysis['severity'] === 'unknown') {
 								$warning = true;
 							}
 						}
@@ -353,6 +353,21 @@ final class EcosystemIntegration {
 		$health          = $this->casc()->health();
 		$summary         = $health['summary'];
 		$imbalanceStatus = $health['status'] === 'degraded' ? 'fail' : ($health['status'] === 'warning' ? 'warn' : 'ok');
+		$unknown         = 0;
+
+		foreach ($health['filesystems'] as $row) {
+			if ($row['admin_state'] === AdminState::Enabled->value && $row['in_maintenance'] !== true && $row['severity'] === 'unknown') {
+				$unknown++;
+			}
+		}
+
+		$imbalanceMessage = sprintf(
+			'%d enabled filesystems%s, %d imbalanced, %d failed nodes',
+			$summary['filesystems_enabled'],
+			$unknown > 0 ? sprintf(', %d with unknown capacity', $unknown) : '',
+			$summary['filesystems_imbalanced'],
+			$summary['nodes_failed'],
+		);
 
 		return [
 			[
@@ -385,9 +400,9 @@ final class EcosystemIntegration {
 				'category'    => 'storage',
 				'title'       => 'Parallel Filesystems OST/MDT capacity and imbalance',
 				'status'      => $imbalanceStatus,
-				'message'     => sprintf('%d enabled filesystems, %d imbalanced, %d failed nodes', $summary['filesystems_enabled'], $summary['filesystems_imbalanced'], $summary['nodes_failed']),
+				'message'     => $imbalanceMessage,
 				'details'     => $summary,
-				'remediation' => $imbalanceStatus === 'ok' ? '' : 'Inspect imbalanced filesystems and failed storage nodes on the Parallel Filesystems Health page.',
+				'remediation' => $imbalanceStatus === 'ok' ? '' : 'Check target capacity readings and imbalance. Review storage node failures on the Parallel Filesystems Health page.',
 			],
 		];
 	}
