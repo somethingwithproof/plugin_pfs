@@ -1,4 +1,4 @@
-<!-- Source: docs/alerting.md; SHA256: 62a4dfef764e3ad8210d016cb703a66d160b2a6e53838acc1d6cad199a17809c -->
+<!-- Source: docs/alerting.md; SHA256: 7a877fa49b66b364ad6a7a234f99a4a612be73c8ecb5539d31277965ac21e9ba -->
 
 <a id="alerting-with-thold-and-maint"></a>
 # 使用 Thold 和 Maint 告警
@@ -16,7 +16,7 @@
 | `fill_max_pct` | 填充 | 高阈值 90 | 最满的 OST |
 | `targets_missing` | 填充或不均衡 | 高阈值 0.5 | 未计入汇总的目标：缺失或没有当前容量读取 |
 | `targets_unhealthy` | 填充 | 高阈值 0.5 | 状态标志不在服务中的目标；没有任何已知目标状态时为未知 |
-| `age` | 填充 | 高阈值为轮询间隔的 3 倍 | 汇总所依据的最旧观测以来的秒数；只要文件系统曾被观测就为数值，因此节点无响应时持续增长 |
+| `age` | 填充 | 高阈值为轮询间隔的 3 倍 | 汇总中最早的字节容量或 inode 读数距今的秒数。请分别检查吞吐量图和元数据图，查看计数器读数是否有缺口。 |
 | `kbytes_avail` | 容量 | 低阈值，单位千字节 | 任意 OST 缺失时为未知，因此不会对中断告警 |
 | `read_bytes_rate`, `write_bytes_rate` | 吞吐量 | 高阈值，单位字节/秒，2 次轮询 | 读取器计算的文件系统读写速率；重置后两至三次轮询中未知 |
 | `md_ops_rate` | 元数据操作 | 高阈值，单位操作/秒，2 次轮询 | 文件系统元数据操作速率，计算方式相同 |

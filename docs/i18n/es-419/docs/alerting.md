@@ -1,4 +1,4 @@
-<!-- Source: docs/alerting.md; SHA256: 62a4dfef764e3ad8210d016cb703a66d160b2a6e53838acc1d6cad199a17809c -->
+<!-- Source: docs/alerting.md; SHA256: 7a877fa49b66b364ad6a7a234f99a4a612be73c8ecb5539d31277965ac21e9ba -->
 
 <a id="alerting-with-thold-and-maint"></a>
 # Alertas con Thold y Maint
@@ -16,7 +16,7 @@ Utilice los valores de **Resumen de sistema de archivos paralelo**. Cada gráfic
 | `fill_max_pct` | Ocupación | Alto 90 | OST más lleno |
 | `targets_missing` | Ocupación o Desequilibrio | Alto 0.5 | Destinos excluidos del resumen: ausentes o sin lectura actual de capacidad |
 | `targets_unhealthy` | Ocupación | Alto 0.5 | Destinos cuyas condiciones no indican servicio; desconocido si no se conoce la condición de ninguno |
-| `age` | Ocupación | Alto 3 veces el intervalo de sondeo | Segundos desde la observación más antigua del resumen; numérico si alguna vez se observó el sistema, por lo que aumenta mientras un nodo calla |
+| `age` | Ocupación | Alto 3 veces el intervalo de sondeo | Segundos transcurridos desde la lectura más antigua de capacidad en bytes o de uso de inodos. Revise por separado los gráficos de rendimiento y de operaciones de metadatos para detectar huecos en las lecturas de los contadores. |
 | `kbytes_avail` | Capacidad | Bajo, en kilobytes | Desconocido si falta cualquier OST; no alerta por una interrupción |
 | `read_bytes_rate`, `write_bytes_rate` | Rendimiento | Alto, en bytes por segundo, 2 sondeos | Tasas de lectura y escritura del sistema calculadas por el lector; desconocidas durante dos o tres sondeos tras un reinicio |
 | `md_ops_rate` | Operaciones de metadatos | Alto, en operaciones por segundo, 2 sondeos | Tasa de operaciones de metadatos del sistema, calculada del mismo modo |

@@ -1,4 +1,4 @@
-<!-- Source: docs/operator-guide.md; SHA256: 084a7a089bc292da14ec00c22a5cf7f45218a19452ae7b41136251c4bb396985 -->
+<!-- Source: docs/operator-guide.md; SHA256: 04d24a20264be47d3cdb37e5cb005362f2077950c6a89268e59b19462246fd2b -->
 
 <a id="operator-guide"></a>
 # Guía del operador
@@ -51,7 +51,7 @@ Cada sistema de archivos es un dispositivo Cacti. Sus destinos OST y MDT son ín
 
 | Gráfico | Valores | Desconocido cuando |
 |---|---|---|
-| Ocupación (general) | Máximo, media y mínimo del porcentaje usado OST y máximo del porcentaje usado de inodos por destino; totales de destinos, ausentes, no saludables y segundos desde la observación más antigua del resumen, impresos bajo este gráfico | Porcentajes de capacidad: ningún destino tiene una lectura actual de esa métrica; antigüedad: nunca observado |
+| Ocupación (general) | Porcentajes máximo, medio y mínimo de espacio usado en los OST, porcentaje máximo de inodos usados por destino y número total de destinos. También se indica cuántos faltan y cuántos tienen problemas. El gráfico muestra los segundos transcurridos desde la lectura más antigua de capacidad en bytes o de uso de inodos. | Un porcentaje se desconoce cuando ningún destino tiene una lectura actual de esa métrica. La antigüedad se desconoce hasta la primera lectura de capacidad en bytes o de uso de inodos. |
 | Desequilibrio (general) | Diferencia entre los porcentajes usados OST máximo y mínimo | Ningún OST tiene lectura actual de capacidad |
 | Capacidad (general) | Kilobytes totales y disponibles del sistema | Falta cualquier OST o está obsoleto, por lo que el total sería parcial |
 | Rendimiento (general) | Bytes leídos y escritos por segundo del sistema y gauges de tasa de lectura y escritura para alertas (bajo el gráfico) | Algún OST falta, está obsoleto, no saludable sin contador o se reinició en el intervalo; los gauges de tasa también durante dos o tres sondeos posteriores al reinicio |
@@ -65,6 +65,7 @@ Reglas de la tabla:
 - **Desconocido es un hueco, nunca cero.** Un destino ausente, lectura fallida o valor no impreso se dibuja como hueco.
 - Los **contadores** se guardan en bruto como DERIVE con mínimo 0. Un reinicio (disminución, cambio de `start_time`, otro nodo tras conmutación o valor anterior desconocido) hace desconocido exactamente un intervalo.
 - **Actualidad.** Un valor es actual hasta un intervalo y medio, retrasado hasta tres y obsoleto después. Los gauges se sirven actuales o retrasados; los contadores y gauges de tasa del resumen solo actuales, para que una lectura perdida sea un hueco y no una línea plana seguida de una tasa doble.
+- **Contadores agregados.** Cada total deja de ser válido cuando la lectura más antigua que lo compone supera un intervalo y medio. Con una lectura de capacidad actual y un intervalo de 300 segundos, el total sigue siendo válido a los 450 segundos y pasa a ser desconocido a los 451. Una lectura de capacidad más reciente no amplía ese plazo. Los gauges de tasa también requieren que todas las lecturas que componen el total tengan la misma marca de tiempo.
 - **Destinos inactivos.** Lustre no imprime un contador que nunca contó desde su inicio. Las sumas lo consideran cero si el destino está presente, en servicio y comunicó sus otros valores en esa lectura; el gráfico por destino sigue mostrando un hueco ([ADR 0013](../../../decisions/0013-absent-counter-lines-count-as-zero-in-sums.md)).
 - **Cambios del conjunto de destinos.** Cuando uno entra o sale de una suma, esta es desconocida durante un sondeo para no dibujar todo su historial como un intervalo.
 - Los **destinos ausentes** conservan índice, fuentes e historial hasta que un administrador los ignore en el registro.
@@ -79,7 +80,9 @@ Reglas de la tabla:
 4. Si actualiza desde una versión preliminar anterior a los gauges de tasa, conserve el historial necesario de los gráficos Rendimiento y Metadatos; después elimine y vuelva a crear esos gráficos generales. Sus archivos RRD existentes no contienen las nuevas fuentes de tasa.
 5. Reanude el sondeo con procesos nuevos del servidor de scripts solo cuando todos los servidores tengan la misma versión. Revise Estado y el registro de Cacti. Los problemas de plantilla o consulta se notifican, no se omiten silenciosamente.
 
-**Volver a la versión anterior.** Las lecturas de bytes e inodos ahora tienen marcas de tiempo independientes en `plugin_pfs_summary`. Los servidores de scripts antiguos suponen una sola marca de tiempo aunque el esquema de la base de datos coincida. Pause de nuevo el sondeo y espere a que terminen los lectores y los servidores de scripts. Restaure el plugin anterior en todos los servidores y recupere las bases de datos y los archivos RRD de la misma copia previa a la actualización antes de reiniciar el sondeo.
+Cuando un total combina lecturas de distintos momentos, las cachés de versiones anteriores no conservan la marca de tiempo de la lectura de contador más antigua. Tras la actualización, espere a que el lector actualice la caché correctamente por primera vez antes de confiar en esos totales.
+
+**Volver a la versión anterior.** El lector ahora guarda en `plugin_pfs_summary` marcas de tiempo independientes para la capacidad en bytes, el uso de inodos y los contadores agregados. Los servidores de scripts antiguos pueden interpretar mal esas marcas de tiempo aunque el esquema de la base de datos coincida. Pause de nuevo el sondeo y espere a que terminen los lectores y los servidores de scripts. Restaure el plugin anterior en todos los servidores y recupere las bases de datos y los archivos RRD de la misma copia previa a la actualización antes de reiniciar cualquier sondeador.
 
 Se rechaza volver a una versión anterior si el esquema es más reciente que el código; restaure la copia previa a la actualización.
 
