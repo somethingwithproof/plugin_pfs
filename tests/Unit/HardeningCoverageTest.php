@@ -535,6 +535,30 @@ it('installs, protects, and uninstalls TemplateInstaller query files safely', fu
 	}
 });
 
+it('retries a migration when its version could not be saved', function () {
+	$schema = new Schema(false);
+	$GLOBALS['__pfs_db_rows'] = [
+		'FROM settings'              => [['value' => '3']],
+		'information_schema.COLUMNS' => [['COUNT(*)' => 1]],
+	];
+	$GLOBALS['__pfs_db_fail'] = ['REPLACE INTO settings'];
+	$GLOBALS['__pfs_log']     = [];
+
+	try {
+		expect($schema->migrate(4))->toBeFalse()
+			->and(array_column($GLOBALS['__pfs_log'], 'message'))->toContain('ERROR: Could not record schema version 4')
+			->and(array_column($GLOBALS['__pfs_log'], 'message'))->not->toContain('NOTE: Schema migrated to version 4');
+
+		$GLOBALS['__pfs_db_fail'] = [];
+		$GLOBALS['__pfs_db_exec'] = [];
+		expect($schema->migrate(4))->toBeTrue()
+			->and(array_column($GLOBALS['__pfs_db_exec'], 'params'))->toContain(['pfs_schema_version', '4'])
+			->and(array_column($GLOBALS['__pfs_log'], 'message'))->toContain('NOTE: Schema migrated to version 4');
+	} finally {
+		pfs_reset_unit_globals();
+	}
+});
+
 it('migrates Schema from version 3 (main) to version 4 cleanly and idempotently in unit tests', function () {
 	try {
 		$schema = new Schema(false);
