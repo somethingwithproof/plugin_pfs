@@ -68,18 +68,20 @@ final class SummaryScript {
 	 * @return string
 	 */
 	public static function format(?Summary $summary, int $interval, Clock $clock): string {
-		// Missing counts track byte capacity. An inode-only reading or a
-		// retained timestamp cannot make unrelated counters current.
-		$missing   = $summary?->value('targets_missing');
-		$evaluator = new FreshnessEvaluator($clock);
-		$freshness = $summary === null || ($missing !== null && $missing === $summary->value('targets_total'))
+		// A fresh inode-only read confirms that all byte readings are
+		// missing. A retained timestamp by itself confirms nothing.
+		$missing    = $summary?->value('targets_missing');
+		$allMissing = $missing !== null && $missing === $summary->value('targets_total');
+		$evaluator  = new FreshnessEvaluator($clock);
+		$freshness  = $summary === null || $allMissing
 			? Freshness::Never
 			: $evaluator->evaluate($summary->capacityAt, $interval);
-		$inode     = $summary?->inodeAt === null ? $freshness : $evaluator->evaluate($summary->inodeAt, $interval);
-		$pairs     = [];
+		$inode      = $summary?->inodeAt === null ? $freshness : $evaluator->evaluate($summary->inodeAt, $interval);
+		$inodeOnly  = $allMissing && $summary?->value('inode_max_pct') !== null;
+		$pairs      = [];
 
 		foreach (Summary::GAUGES as $name) {
-			$state   = $name === 'inode_max_pct' ? $inode : $freshness;
+			$state   = $name === 'inode_max_pct' || ($name === 'targets_missing' && $inodeOnly) ? $inode : $freshness;
 			$served  = $state === Freshness::Current || $state === Freshness::Delayed;
 			$pairs[] = $name . ':' . ($served ? Number::format($summary?->value($name)) : 'U');
 		}

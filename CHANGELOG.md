@@ -27,7 +27,7 @@ Phase 1, Lustre observation. Not released: pilots on real filesystems, the exter
 
 ### Fixed
 
-- The Fill graph now includes current inode use even when a target cannot report byte capacity.
+- The Fill graph now includes current inode use even when a target cannot report byte capacity. Inode-only reads report missing byte capacity and preserve the age of the last byte reading.
 - The imbalance report no longer flags exhausted space or inodes just because fill rounded up to 100%. A present target can also report an explicit out-of-space condition.
 - The summary keeps reporting the age of the last capacity observation when every target disappears, so an outage can still trigger the age threshold.
 - Upgrade instructions now call out recreating the Throughput and Metadata graphs to add the rate gauges, and preserving any needed history first.

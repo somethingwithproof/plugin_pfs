@@ -74,7 +74,12 @@ final class SummaryRepository {
 			}
 
 			if ($metric === 'inode_max_pct') {
-				$inodeAt = $values[$metric] === null ? null : Row::int($row, 'observed_at', 0, 0);
+				// An empty read retains the last observation time for age only.
+				$inodeAt = Row::int($row, 'observed_at', 0, 0) ?: null;
+
+				if ($inodeAt === null) {
+					$values[$metric] = null;
+				}
 
 				continue;
 			}

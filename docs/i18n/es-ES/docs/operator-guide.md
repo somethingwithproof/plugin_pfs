@@ -1,4 +1,4 @@
-<!-- Source: docs/operator-guide.md; SHA256: f8ca588089305b99c7c9ce7adbbbf5723b3a94fc9874e3e1c664cc44ecb1ab72 -->
+<!-- Source: docs/operator-guide.md; SHA256: 084a7a089bc292da14ec00c22a5cf7f45218a19452ae7b41136251c4bb396985 -->
 
 <a id="operator-guide"></a>
 # Guía del operador
@@ -68,15 +68,18 @@ Reglas de la tabla:
 - **Destinos inactivos.** Lustre no imprime un contador que nunca contó desde su inicio. Las sumas lo consideran cero si el destino está presente, en servicio y comunicó sus otros valores en esa lectura; el gráfico por destino sigue mostrando un hueco ([ADR 0013](../../../decisions/0013-absent-counter-lines-count-as-zero-in-sums.md)).
 - **Cambios del conjunto de destinos.** Cuando uno entra o sale de una suma, esta es desconocida durante un sondeo para no dibujar todo su historial como un intervalo.
 - Los **destinos ausentes** conservan índice, fuentes e historial hasta que un administrador los ignore en el registro.
+- **Falta de datos de capacidad en bytes.** Cuando solo llegan recuentos de inodos, `targets_missing` indica cuántos destinos carecen de datos de capacidad en bytes válidos. El valor de `age` sigue aumentando desde la última lectura de bytes. Antes de la primera lectura de bytes, se basa en la lectura de inodos.
 
 <a id="upgrade"></a>
 ## Actualizar
 
-1. Haga primero una copia de seguridad (abajo).
-2. Sustituya `plugins/pfs` por la nueva versión. Mantenga el nombre.
+1. Pause el sondeo en el recopilador principal y los remotos. Espere a que terminen los lectores y los servidores de scripts. Haga la copia de seguridad que se describe más abajo.
+2. Sustituya `plugins/pfs` por la misma versión en todos los servidores Cacti. Mantenga el nombre del directorio.
 3. Abra Configuración, Plugins. Cacti muestra la nueva versión; el plugin actualiza esquema, hooks, ámbitos, plantillas y archivos de consulta cuando Cacti vuelve a cargar su configuración (abrir Plugins lo hace). Una actualización interrumpida termina en la próxima carga. El lector no se ejecuta si el esquema está atrasado y registra que debe finalizar la actualización.
 4. Si actualiza desde una versión preliminar anterior a los gauges de tasa, conserve el historial necesario de los gráficos Rendimiento y Metadatos; después elimine y vuelva a crear esos gráficos generales. Sus archivos RRD existentes no contienen las nuevas fuentes de tasa.
-5. Revise Estado y el registro de Cacti. Los problemas de plantilla o consulta se notifican, no se omiten silenciosamente.
+5. Reanude el sondeo con procesos nuevos del servidor de scripts solo cuando todos los servidores tengan la misma versión. Revise Estado y el registro de Cacti. Los problemas de plantilla o consulta se notifican, no se omiten silenciosamente.
+
+**Volver a la versión anterior.** Las lecturas de bytes e inodos ahora tienen marcas de tiempo independientes en `plugin_pfs_summary`. Los servidores de scripts antiguos suponen una sola marca de tiempo aunque el esquema de la base de datos coincida. Pause de nuevo el sondeo y espere a que terminen los lectores y los servidores de scripts. Restaure el plugin anterior en todos los servidores y recupere las bases de datos y los archivos RRD de la misma copia previa a la actualización antes de reiniciar el sondeo.
 
 Se rechaza volver a una versión anterior si el esquema es más reciente que el código; restaure la copia previa a la actualización.
 
