@@ -27,6 +27,7 @@ Phase 1, Lustre observation. Not released: pilots on real filesystems, the exter
 
 ### Fixed
 
+- Cacti's `remote_agent` hook now returns JSON for `pfs_inventory` and `pfs_health` on the local collector. The main server still lacks on-demand retrieval of these reports.
 - Health reports and Doctor now warn when missing target readings leave capacity unknown on an active filesystem. Unknown capacity does not count as measured imbalance.
 - The Throughput and Metadata Operations graphs now show a gap when any contributing counter is overdue, even if another node reported fresh capacity.
 - After a collector clock correction, the reader retries nodes whose last attempt is more than one polling interval in the future.

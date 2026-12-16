@@ -67,6 +67,83 @@ function pfs_test_ecosystem(FixedClock $clock, \Closure $hasView, \Closure $devi
 	);
 }
 
+it('serves Cacti scalar remote actions for the local poller only', function (string $action, int|string $pollerId, string $name) {
+	$config = $GLOBALS['config'];
+	$rows   = $GLOBALS['__pfs_db_rows'];
+	$writes = $GLOBALS['__pfs_db_exec'];
+
+	$GLOBALS['config']['poller_id'] = $pollerId;
+	$GLOBALS['__pfs_db_rows'] = [
+		'FROM plugin_pfs_filesystem' => [
+			['id' => 10, 'name' => 'scratch', 'backend' => 'lustre', 'poller_id' => 2, 'expected_interval' => 300, 'admin_state' => 'enabled'],
+			['id' => 11, 'name' => 'archive', 'backend' => 'gpfs', 'poller_id' => 3, 'expected_interval' => 120, 'admin_state' => 'disabled'],
+		],
+	];
+
+	ob_start();
+	try {
+		$handled = pfs_remote_agent($action);
+		expect($GLOBALS['__pfs_db_exec'])->toBe($writes);
+	} finally {
+		$json = ob_get_clean();
+		$GLOBALS['config']        = $config;
+		$GLOBALS['__pfs_db_rows'] = $rows;
+		$GLOBALS['__pfs_db_exec'] = $writes;
+	}
+
+	expect($handled)->toBeTrue();
+	$report = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+	expect($report['plugin'])->toBe('pfs')
+		->and(array_column($report['filesystems'], 'name'))->toBe([$name])
+		->and(array_column($report['filesystems'], 'poller_id'))->toBe([(int) $pollerId]);
+
+	if ($action === 'pfs_health') {
+		expect($report['poller_id'])->toBe((int) $pollerId)
+			->and($report)->not->toHaveKeys(['summary', 'status'])
+			->and($report['filesystems'][0])->toHaveKey('severity');
+	} else {
+		expect($report['filesystems'][0]['expected_interval'])->toBe($name === 'scratch' ? 300 : 120);
+	}
+})->with([
+	['pfs_inventory', 2, 'scratch'],
+	['pfs_inventory', '3', 'archive'],
+	['pfs_health', 2, 'scratch'],
+	['pfs_health', '3', 'archive'],
+]);
+
+it('keeps array remote actions and unrelated hooks silent and never serves an unscoped scalar report', function () {
+	$config = $GLOBALS['config'];
+	$rows   = $GLOBALS['__pfs_db_rows'];
+	$writes = $GLOBALS['__pfs_db_exec'];
+
+	ob_start();
+	try {
+		$GLOBALS['__pfs_db_rows'] = [];
+		$GLOBALS['config']['poller_id'] = 2;
+		$request = ['action' => 'pfs_health', 'poller_id' => 3, 'extra' => 'retained'];
+		$response = pfs_remote_agent($request);
+		expect($response['result']['poller_id'])->toBe(3)
+			->and($response['extra'])->toBe('retained')
+			->and(pfs_remote_agent('other_action'))->toBe('other_action')
+			->and(pfs_remote_agent(true))->toBeTrue();
+
+		foreach ([null, 0, -1, '2.5', true] as $invalid) {
+			$GLOBALS['config']['poller_id'] = $invalid;
+			expect(pfs_remote_agent('pfs_health'))->toBe('pfs_health')
+				->and(pfs_remote_agent('pfs_inventory'))->toBe('pfs_inventory');
+		}
+
+		expect($GLOBALS['__pfs_db_exec'])->toBe($writes);
+	} finally {
+		$output = ob_get_clean();
+		$GLOBALS['config']        = $config;
+		$GLOBALS['__pfs_db_rows'] = $rows;
+		$GLOBALS['__pfs_db_exec'] = $writes;
+	}
+
+	expect($output)->toBe('');
+});
+
 it('scopes ReplicationRepository queries to a single remote poller', function () {
 	$repo = new ReplicationRepository(false);
 
