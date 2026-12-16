@@ -79,6 +79,12 @@ final class ImbalanceAnalyzer {
 			}
 
 			foreach ($target->values as $observation) {
+				// Match FreshnessEvaluator's one-interval clock skew allowance.
+				// A bad timestamp must not age out the other targets.
+				if ($now !== null && $observation->observedAt - $now > $interval) {
+					continue;
+				}
+
 				if ($observation->observedAt > $newest) {
 					$newest = $observation->observedAt;
 				}
@@ -294,6 +300,7 @@ final class ImbalanceAnalyzer {
 	private static function isFresh(?Observation $observation, int $reference, int $interval): bool {
 		return $observation !== null
 			&& $observation->observedAt > 0
+			&& $observation->observedAt <= $reference
 			&& ($reference - $observation->observedAt) < $interval;
 	}
 

@@ -580,9 +580,9 @@ it('reports failed CasC writes as incomplete and blocks filesystem poller moves 
 	}
 });
 
-it('scopes remote pfs_health to calling poller, excludes inactive node failures in pfs-get-health, and uses clock time for imbalance freshness', function () {
+it('scopes remote pfs_health to calling poller, excludes inactive node failures in pfs-get-health, and uses clock time for imbalance freshness', function (int $offset) {
 	$now   = 1800001000;
-	$stale = $now - 301;
+	$stale = $now + $offset;
 	$clock = new FixedClock($now);
 
 	$GLOBALS['__pfs_db_rows'] = [
@@ -630,7 +630,7 @@ it('scopes remote pfs_health to calling poller, excludes inactive node failures 
 			->and($health['filesystemsInMaintenance'])->toBe(1)
 			->and($health['status'])->toBe('ok');
 
-		// Stale observations older than interval must not report an obsolete fill spread.
+		// Old observations and excessive collector clock skew both invalidate fill spread.
 		$imb = ($abilities['pfs-get-imbalance']['execute'])(7, (object) ['filesystemId' => 1]);
 		expect($imb['filesystems'][0]['fillSpreadPct'])->toBeNull()
 			->and($imb['filesystems'][0]['missingTargets'])->toBe(2)
@@ -665,7 +665,7 @@ it('scopes remote pfs_health to calling poller, excludes inactive node failures 
 	} finally {
 		$GLOBALS['__pfs_db_rows'] = [];
 	}
-});
+})->with(['old observations' => [-301], 'collector clock ahead' => [301]]);
 
 it('evaluates pfs_user_view_allowed against the supplied userId rather than the session user', function () {
 	$bootstrap = dirname(__DIR__) . '/bootstrap-unit.php';
