@@ -136,16 +136,23 @@ final class Reader {
 
 			$last = $health[$node->id]->lastAttempt ?? 0;
 
-			if ($last > 0 && $started - $last < self::dueAfter($filesystem->interval)) {
+			// After a clock correction, attempts beyond FreshnessEvaluator's
+			// skew allowance must not defer collection until the old time.
+			if ($last > 0 && $last - $started <= $filesystem->interval && $started - $last < self::dueAfter($filesystem->interval)) {
 				continue;
 			}
 
 			$due[] = $node;
 		}
 
-		usort($due, static function (Node $a, Node $b) use ($health): int {
+		usort($due, static function (Node $a, Node $b) use ($health, $started): int {
 			$aLast = $health[$a->id]->lastAttempt ?? 0;
 			$bLast = $health[$b->id]->lastAttempt ?? 0;
+
+			// Give invalid times the same priority as unseen nodes, even
+			// under a tight budget. Keep the recorded times until a read.
+			$aLast = $aLast > $started ? 0 : $aLast;
+			$bLast = $bLast > $started ? 0 : $bLast;
 
 			return $aLast !== $bLast ? ($aLast <=> $bLast) : ($a->id <=> $b->id);
 		});
