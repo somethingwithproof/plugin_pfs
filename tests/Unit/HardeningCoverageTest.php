@@ -296,6 +296,56 @@ it('answers script server data queries for index, num_indexes, query, get, fresh
 	}
 });
 
+it('retries a remote node beyond the clock skew allowance and keeps the normal polling cadence', function () {
+	pfs_reset_unit_globals();
+	$now     = 1800000000;
+	$clock   = new FixedClock($now);
+	$fixture = new FixtureNodeSource([2 => (string) file_get_contents(dirname(__DIR__) . '/fixtures/lustre/oss-2.15.txt')]);
+	$sources = new NodeSources();
+	$sources->register(AccessMethod::Ssh, $fixture);
+	$reader = pfs_reader_with(3, $sources, $clock);
+
+	try {
+		$GLOBALS['__pfs_db_rows'] = [
+			'FROM plugin_pfs_reader'      => [[1]],
+			'FROM plugin_pfs_filesystem'  => [['id' => 1, 'name' => 'scratch', 'backend' => 'lustre', 'poller_id' => 3, 'expected_interval' => 300, 'admin_state' => 'enabled']],
+			'FROM plugin_pfs_node_health' => [],
+			'FROM plugin_pfs_node'        => [],
+		];
+		foreach ([1 => -270, 2 => 3600, 3 => 300, 4 => 301, 5 => -269] as $id => $offset) {
+			$GLOBALS['__pfs_db_rows']['FROM plugin_pfs_node'][] = [
+				'id' => $id, 'filesystem_id' => 1, 'name' => 'oss' . $id, 'role' => 'oss', 'poller_id' => 3,
+				'endpoint' => '192.0.2.' . $id, 'ssh_user' => 'pfsread', 'access_method' => 'ssh', 'admin_state' => 'enabled',
+			];
+			$GLOBALS['__pfs_db_rows']['FROM plugin_pfs_node_health'][] = ['node_id' => $id, 'last_attempt' => $now + $offset, 'last_success' => $now + $offset];
+		}
+
+		$run = $reader->run(3, 240, 4, 30);
+		expect($fixture->reads)->toBe([2, 4, 1])
+			->and($run->nodesRead)->toBe(1)
+			->and($run->nodesFailed)->toBe(2);
+
+		$health   = [];
+		$observed = [];
+		foreach ($GLOBALS['__pfs_db_exec'] as $write) {
+			if (str_contains($write['sql'], 'INSERT INTO plugin_pfs_node_health')) {
+				[$id, $attempt, $success] = $write['params'];
+				$health[$id] = [$attempt, $success];
+			} elseif (str_contains($write['sql'], 'INSERT INTO `plugin_pfs_observation`')) {
+				foreach (array_chunk($write['params'], 11) as $row) {
+					[4 => $observedAt, 6 => $nodeId] = $row;
+					$observed[$nodeId][$observedAt] = true;
+				}
+			}
+		}
+		expect($observed)->toBe([2 => [$now => true]])
+			->and($health[2])->toBe([$now, $now])
+			->and($health[4])->toBe([$now, $now + 301]);
+	} finally {
+		pfs_reset_unit_globals();
+	}
+});
+
 it('runs Reader end-to-end with fixtures, shards, failures, missing sources, and lease loss', function () {
 	$clock   = new FixedClock(1800000000);
 	$lustre  = (string) file_get_contents(dirname(__DIR__) . '/fixtures/lustre/oss-2.15.txt');
