@@ -175,6 +175,23 @@ it('rejects stale observations against an explicit current time when all samples
 		->and($result['severity'])->toBe('unknown');
 });
 
+it('keeps valid capacity when another collector clock is too far ahead', function (int $valid, int $ahead) {
+	$now = 1800000000;
+	$result = ImbalanceAnalyzer::analyze([
+		imb_target('scratch-OST0000', 1000.0, 800.0, 800.0, at: $now + $valid),
+		imb_target('scratch-OST0001', 1000.0, 0.0, 0.0, filesFree: 0.0, at: $now + $ahead),
+	], 300, now: $now);
+
+	expect($result['targets'][0]['fill_pct'])->toBe(20.0)
+		->and($result['targets'][1]['fill_pct'])->toBeNull()
+		->and($result['targets'][1]['inode_pct'])->toBeNull()
+		->and($result['targets'][1]['status_flags'])->toBe([])
+		->and($result['missing_targets'])->toBe(1)
+		->and($result['fill_max_pct'])->toBeNull()
+		->and($result['headroom_kbytes_total'])->toBeNull()
+		->and($result['severity'])->toBe('unknown');
+})->with(['current and far ahead' => [0, 3600], 'at and beyond the skew limit' => [300, 301]]);
+
 it('checks freshness for every contributing byte and inode observation separately', function () {
 	$t  = 1800000000;
 	$id = TargetId::parse('scratch-OST0000');
