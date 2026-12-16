@@ -61,14 +61,17 @@ Rules behind the table:
 - **Idle targets.** Lustre does not print a counter that has never counted since its start time. The filesystem sums count it as zero for a target that is present, in service, and reported its other values in that read; the per-target graph still shows a gap ([ADR 0013](decisions/0013-absent-counter-lines-count-as-zero-in-sums.md)).
 - **Target set changes.** When a target joins or leaves a sum, that sum is unknown for one poll, so its whole history is not drawn as one interval.
 - **Missing targets** keep their index, data sources, and history until an administrator ignores them in the registry.
+- **Byte capacity outages.** When only inode counts arrive, `targets_missing` counts targets without usable byte capacity. The `age` gauge keeps rising from the last byte reading. Before the first byte reading, it follows the inode reading.
 
 ## Upgrade
 
-1. Back up first (below).
-2. Replace the `plugins/pfs` directory with the new release. Keep the directory name.
+1. Pause polling on the main and remote collectors. Wait for readers and script servers to exit, then take the backup described below.
+2. Replace `plugins/pfs` on every Cacti host with the same release. Keep the directory name.
 3. Open Configuration, Plugins. Cacti shows the new version, and the plugin brings its schema, hooks, realms, templates, and data query files up to date when Cacti next loads its configuration (opening the Plugins page does). An interrupted upgrade finishes on the next load. The reader does not run while the schema is behind; it logs that the upgrade has to be finished.
 4. If you are upgrading from a pre-release version that predates the rate gauges, preserve any Throughput and Metadata graph history you need, then delete and recreate those overview graphs. Their existing RRD files do not contain the new rate data sources.
-5. Check the health page and the Cacti log. A template or query file problem is reported there, not silently skipped.
+5. Resume polling with fresh script server processes only after all hosts match. Check the health page and the Cacti log. A template or query file problem is reported there, not silently skipped.
+
+**Rollback.** Byte and inode readings now have separate timestamps in `plugin_pfs_summary`. Older script servers assume a single timestamp, even when the database schema matches. Pause polling again and wait for readers and script servers to exit. Restore the previous plugin on every host and restore the matching pre-upgrade databases and RRD files before restarting any poller.
 
 Downgrading to an older plugin version is refused when the database schema is newer than the code; restore the backup taken before the upgrade instead.
 

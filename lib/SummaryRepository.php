@@ -23,8 +23,8 @@ namespace Somethingwithproof\Pfs;
  * Reads the summary the reader stored per filesystem. The reader writes it
  * through CacheRepository, in the same transaction as the observations it
  * was computed from. A rate row's observed_at holds the read time its
- * counter was summed at (Summary::$counterAt); every other row's holds the
- * summary's oldest observation.
+ * counter was summed at (Summary::$counterAt). The inode gauge has its own
+ * read time. Other rows share the oldest byte capacity observation.
  */
 final class SummaryRepository {
 	/**
@@ -53,6 +53,7 @@ final class SummaryRepository {
 		$members  = [];
 		$at       = [];
 		$observed = 0;
+		$inodeAt  = null;
 		$computed = 0;
 
 		foreach ($rows as $row) {
@@ -72,6 +73,17 @@ final class SummaryRepository {
 				continue;
 			}
 
+			if ($metric === 'inode_max_pct') {
+				// An empty read retains the last observation time for age only.
+				$inodeAt = Row::int($row, 'observed_at', 0, 0) ?: null;
+
+				if ($inodeAt === null) {
+					$values[$metric] = null;
+				}
+
+				continue;
+			}
+
 			$observed = Row::int($row, 'observed_at', 0, 0);
 
 			$hash = Row::string($row, 'members');
@@ -81,6 +93,6 @@ final class SummaryRepository {
 			}
 		}
 
-		return new Summary($values, $members, $observed, $computed, $at);
+		return new Summary($values, $members, $observed, $computed, $at, $inodeAt);
 	}
 }

@@ -23,8 +23,11 @@
  * answer.
  */
 
+use Somethingwithproof\Pfs\AdminState;
+use Somethingwithproof\Pfs\CacheRepository;
 use Somethingwithproof\Pfs\Condition;
 use Somethingwithproof\Pfs\Continuity;
+use Somethingwithproof\Pfs\Filesystem;
 use Somethingwithproof\Pfs\FixedClock;
 use Somethingwithproof\Pfs\Number;
 use Somethingwithproof\Pfs\Observation;
@@ -32,6 +35,7 @@ use Somethingwithproof\Pfs\Presence;
 use Somethingwithproof\Pfs\Review;
 use Somethingwithproof\Pfs\Summary;
 use Somethingwithproof\Pfs\SummaryCalculator;
+use Somethingwithproof\Pfs\SummaryRepository;
 use Somethingwithproof\Pfs\SummaryScript;
 use Somethingwithproof\Pfs\SummaryTarget;
 use Somethingwithproof\Pfs\TargetId;
@@ -67,6 +71,31 @@ function sum_absent(SummaryTarget $target, string $metric): SummaryTarget {
 
 function sum_ost(string $name, float $used, float $read = 1000.0, float $write = 500.0, array $extra = []): array {
 	return ['kbytes_total' => 1000.0, 'kbytes_free' => 1000.0 - $used, 'kbytes_avail' => 1000.0 - $used, 'files_total' => 100.0, 'files_free' => 90.0, 'read_bytes' => $read, 'write_bytes' => $write] + $extra;
+}
+
+function sum_round_trip(Summary $s): Summary {
+	$fs = new Filesystem(1, 'scratch', 'lustre', 1, 300, AdminState::Enabled);
+
+	try {
+		$GLOBALS['__pfs_db_rows'] = ['FROM plugin_pfs_reader' => [[1]]];
+		$GLOBALS['__pfs_db_exec'] = [];
+		expect((new CacheRepository(false))->apply(1, 'holder', $s->computedAt, $fs, [], [], $s))->toBeTrue();
+
+		$rows = [];
+
+		foreach ($GLOBALS['__pfs_db_exec'] as $statement) {
+			if (str_contains($statement['sql'], 'INSERT INTO plugin_pfs_summary')) {
+				$rows[] = array_combine(['filesystem_id', 'metric', 'value', 'value_kib', 'members', 'observed_at', 'computed_at'], $statement['params']);
+			}
+		}
+
+		$GLOBALS['__pfs_db_rows'] = ['FROM plugin_pfs_summary' => $rows];
+
+		return (new SummaryRepository(false))->find(1) ?? throw new RuntimeException('Summary was not stored');
+	} finally {
+		$GLOBALS['__pfs_db_rows'] = [];
+		$GLOBALS['__pfs_db_exec'] = [];
+	}
 }
 
 describe('used percentage', function () {
@@ -139,6 +168,121 @@ describe('summary', function () {
 			->and($s->value('read_bytes'))->toBeNull()
 			->and($s->value('targets_total'))->toBe(3.0);
 	});
+
+	it('reports inode exhaustion even when the MDT did not report free space', function () {
+		$previous = SummaryCalculator::calculate([
+			sum_target('scratch-OST0000', sum_ost('scratch-OST0000', 200.0), SUM_T - 300),
+		], null, 300, SUM_T - 300);
+		$s = SummaryCalculator::calculate([
+			sum_target('scratch-OST0000', sum_ost('scratch-OST0000', 200.0, 1600.0)),
+			sum_target('scratch-MDT0000', ['kbytes_total' => 100.0, 'kbytes_free' => null, 'kbytes_avail' => 50.0, 'files_total' => 100.0, 'files_free' => 0.0], SUM_T - 299),
+		], $previous, 300, SUM_T);
+
+		$answer = SummaryScript::format($s, 300, new FixedClock(SUM_T));
+
+		expect($answer)->toContain('inode_max_pct:100')
+			->and($answer)->toContain('fill_max_pct:20')
+			->and($answer)->toContain('targets_missing:1')
+			->and($answer)->toEndWith('age:299')
+			->and(SummaryScript::format($s, 300, new FixedClock(SUM_T + 300)))->toContain('read_bytes_rate:2')
+			->and(SummaryScript::format($s, 300, new FixedClock(SUM_T + 602)))->toContain('inode_max_pct:U', 'fill_max_pct:20');
+	});
+
+	it('serves an inode-only reading without making unrelated counters current', function () {
+		$target = sum_target('scratch-OST0000', ['files_total' => 100.0, 'files_free' => 0.0, 'read_bytes' => 500.0]);
+		$s      = SummaryCalculator::calculate([$target], null, 300, SUM_T);
+		$answer = SummaryScript::format($s, 300, new FixedClock(SUM_T));
+
+		expect($s->value('targets_missing'))->toBe(1.0)
+			->and($answer)->toContain('targets_missing:1')
+			->and($answer)->toContain('inode_max_pct:100')
+			->and($answer)->toContain('fill_max_pct:U')
+			->and($answer)->toContain('kbytes_total:U')
+			->and($answer)->toContain('read_bytes:U')
+			->and($answer)->toEndWith('age:0')
+			->and(SummaryScript::format($s, 300, new FixedClock(SUM_T + 901)))->toContain('inode_max_pct:U', 'targets_missing:U');
+
+		$empty = sum_round_trip(SummaryCalculator::calculate([], $s, 300, SUM_T + 300));
+		expect(SummaryScript::format($empty, 300, new FixedClock(SUM_T + 300)))->toContain('inode_max_pct:U', 'targets_missing:U')->toEndWith('age:300');
+
+		// Before the first byte reading, new inodes are the only clock.
+		$next = sum_target('scratch-OST0000', ['files_total' => 100.0, 'files_free' => 50.0], SUM_T + 600);
+		$last = sum_round_trip(SummaryCalculator::calculate([$next], $empty, 300, SUM_T + 600));
+		expect(SummaryScript::format($last, 300, new FixedClock(SUM_T + 600)))->toContain('inode_max_pct:50')->toEndWith('age:0');
+	});
+
+	it('keeps the byte outage visible through inode-only polls until capacity returns', function () {
+		// A legacy summary has one shared observation time.
+		$last = sum_round_trip(new Summary(['targets_total' => 1.0, 'targets_missing' => 0.0, 'fill_max_pct' => 20.0, 'inode_max_pct' => 10.0], [], SUM_T, SUM_T));
+
+		foreach ([300, 600, 900, 1200] as $elapsed) {
+			$now    = SUM_T + $elapsed;
+			$target = sum_target('scratch-OST0000', ['files_total' => 100.0, 'files_free' => 5.0, 'read_bytes' => 1000.0 + $elapsed], $now);
+			$last   = sum_round_trip(SummaryCalculator::calculate([$target], $last, 300, $now));
+			$answer = SummaryScript::format($last, 300, new FixedClock($now));
+
+			expect($answer)->toEndWith('age:' . $elapsed)
+				->and($answer)->toContain('targets_missing:1', 'inode_max_pct:95')
+				->and($answer)->toContain('fill_max_pct:U', 'read_bytes:U', 'read_bytes_rate:U');
+		}
+
+		expect(SummaryScript::format($last, 300, new FixedClock($now + 900)))->toContain('targets_missing:1')
+			->and(SummaryScript::format($last, 300, new FixedClock($now + 901)))->toContain('targets_missing:U', 'inode_max_pct:U')->toEndWith('age:2101');
+
+		$now    = SUM_T + 2400;
+		$target = sum_target('scratch-OST0000', sum_ost('scratch-OST0000', 400.0), $now);
+		$last   = sum_round_trip(SummaryCalculator::calculate([$target], $last, 300, $now));
+		expect(SummaryScript::format($last, 300, new FixedClock($now)))->toContain('targets_missing:0', 'fill_max_pct:40', 'inode_max_pct:10')->toEndWith('age:0');
+	});
+
+	it('does not give an undated inode row the byte observation time', function () {
+		$stored = sum_round_trip(new Summary(['fill_max_pct' => 20.0, 'inode_max_pct' => 99.0], [], SUM_T, SUM_T, [], 0));
+
+		expect(SummaryScript::format($stored, 300, new FixedClock(SUM_T)))->toContain('inode_max_pct:U', 'fill_max_pct:20')->toEndWith('age:0');
+	});
+
+	it('round trips the inode and byte observation times independently', function (int $bytesAt, int $inodeAt) {
+		$s = SummaryCalculator::calculate([
+			sum_target('scratch-OST0000', ['kbytes_total' => 100.0, 'kbytes_free' => 60.0, 'kbytes_avail' => 60.0], $bytesAt),
+			sum_target('scratch-MDT0000', ['files_total' => 100.0, 'files_free' => 0.0], $inodeAt),
+		], null, 300, SUM_T);
+
+		$stored = sum_round_trip($s);
+
+		expect($stored->observedAt)->toBe(min($inodeAt, $bytesAt))
+			->and($stored->capacityAt)->toBe($bytesAt)
+			->and($stored->inodeAt)->toBe($inodeAt);
+
+		$answer = SummaryScript::format($stored, 300, new FixedClock(SUM_T + 602));
+		expect($answer)->toContain($bytesAt === SUM_T ? 'fill_max_pct:40' : 'fill_max_pct:U')
+			->and($answer)->toContain($inodeAt === SUM_T ? 'inode_max_pct:100' : 'inode_max_pct:U');
+	})->with([
+		'older inodes' => [SUM_T, SUM_T - 299],
+		'older bytes'  => [SUM_T - 299, SUM_T],
+		'shared time'  => [SUM_T, SUM_T],
+	]);
+
+	it('keeps byte fill when either inode reading is stale or missing', function (string $metric, ?float $value, int $at) {
+		$ost             = sum_target('scratch-OST0000', sum_ost('scratch-OST0000', 200.0));
+		$values          = $ost->values;
+		$values[$metric] = new Observation(1, $metric, $value, $at, $at, 1, 300);
+		$s               = SummaryCalculator::calculate([
+			new SummaryTarget($ost->id, $ost->review, $ost->presence, $ost->condition, $values),
+			sum_target('scratch-MDT0000', ['files_total' => 100.0, 'files_free' => 0.0], SUM_T, Presence::Missing),
+		], null, 300, SUM_T);
+
+		$answer = SummaryScript::format($s, 300, new FixedClock(SUM_T));
+
+		expect($answer)->toContain('inode_max_pct:U')
+			->and($answer)->toContain('fill_max_pct:20')
+			->and($answer)->toContain('kbytes_avail:800')
+			->and($answer)->toContain('targets_missing:1')
+			->and($answer)->toEndWith('age:0');
+	})->with([
+		'old inode total' => ['files_total', 100.0, SUM_T - 300],
+		'old inode free'  => ['files_free', 0.0, SUM_T - 300],
+		'no inode free'   => ['files_free', null, SUM_T],
+	]);
 
 	it('publishes unknown for a counter sum when any member reset', function () {
 		$s = SummaryCalculator::calculate([
