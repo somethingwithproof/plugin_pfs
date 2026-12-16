@@ -73,7 +73,7 @@ function sum_ost(string $name, float $used, float $read = 1000.0, float $write =
 	return ['kbytes_total' => 1000.0, 'kbytes_free' => 1000.0 - $used, 'kbytes_avail' => 1000.0 - $used, 'files_total' => 100.0, 'files_free' => 90.0, 'read_bytes' => $read, 'write_bytes' => $write] + $extra;
 }
 
-function sum_round_trip(Summary $s): Summary {
+function sum_round_trip(Summary $s, bool $reverse = false): Summary {
 	$fs = new Filesystem(1, 'scratch', 'lustre', 1, 300, AdminState::Enabled);
 
 	try {
@@ -89,7 +89,7 @@ function sum_round_trip(Summary $s): Summary {
 			}
 		}
 
-		$GLOBALS['__pfs_db_rows'] = ['FROM plugin_pfs_summary' => $rows];
+		$GLOBALS['__pfs_db_rows'] = ['FROM plugin_pfs_summary' => $reverse ? array_reverse($rows) : $rows];
 
 		return (new SummaryRepository(false))->find(1) ?? throw new RuntimeException('Summary was not stored');
 	} finally {
@@ -531,6 +531,43 @@ describe('summary input', function () {
 		}
 	});
 
+	it('expires each aggregate at its oldest contribution even when capacity is newer', function (bool $reverse) {
+		// A stats-only OSS failed on the next attempt. The other nodes
+		// refreshed capacity and counters just inside the 300 s interval.
+		$targets = [
+			sum_target('scratch-OST0000', sum_ost('scratch-OST0000', 200.0), SUM_T + 270),
+			sum_target('scratch-OST0001', ['read_bytes' => 300.0, 'write_bytes' => 40.0]),
+			sum_target('scratch-MDT0000', ['md_open' => 50.0], SUM_T + 270),
+			sum_target('scratch-MDT0001', ['md_open' => 70.0], SUM_T + 10),
+		];
+		$s = SummaryCalculator::calculate($reverse ? array_reverse($targets) : $targets, null, 300, SUM_T + 270);
+		$stored = sum_round_trip($s, $reverse);
+
+		expect($stored->capacityAt)->toBe(SUM_T + 270)
+			->and(SummaryScript::format($stored, 300, new FixedClock(SUM_T + 450)))
+			->toContain('read_bytes:1300', 'write_bytes:540', 'md_ops:120', 'read_bytes_rate:U', 'md_ops_rate:U')
+			->and(SummaryScript::format($stored, 300, new FixedClock(SUM_T + 451)))
+			->toContain('read_bytes:U', 'write_bytes:U', 'md_ops:120', 'fill_max_pct:20', 'age:181')
+			->and(SummaryScript::format($stored, 300, new FixedClock(SUM_T + 461)))
+			->toContain('md_ops:U', 'fill_max_pct:20', 'age:191');
+	})->with([false, true]);
+
+	it('uses the shared read time from older caches that stamped raw counters with capacity time', function () {
+		try {
+			$GLOBALS['__pfs_db_rows'] = ['FROM plugin_pfs_summary' => [
+				['metric' => 'md_ops_rate', 'value' => '1', 'observed_at' => SUM_T],
+				['metric' => 'fill_max_pct', 'value' => '20', 'observed_at' => SUM_T + 270],
+				['metric' => 'md_ops', 'value' => '1000', 'observed_at' => SUM_T + 270],
+			]];
+			$stored = (new SummaryRepository(false))->find(1);
+
+			expect(SummaryScript::format($stored, 300, new FixedClock(SUM_T + 450)))->toContain('md_ops:1000', 'md_ops_rate:1')
+				->and(SummaryScript::format($stored, 300, new FixedClock(SUM_T + 451)))->toContain('md_ops:U', 'md_ops_rate:U', 'fill_max_pct:20');
+		} finally {
+			$GLOBALS['__pfs_db_rows'] = [];
+		}
+	});
+
 	it('serves a rate only while the counter it comes from is current, even when capacity is', function () {
 		$values = array_fill_keys(array_merge(Summary::GAUGES, Summary::COUNTERS, Summary::RATES), 1.0);
 		$values['targets_missing'] = 0.0;
@@ -540,6 +577,7 @@ describe('summary input', function () {
 		// read_bytes was read 460 s ago, past 1.5 intervals, while the
 		// capacity read the summary time comes from is 161 s old.
 		expect($answer)->toContain('fill_max_pct:1')
+			->and($answer)->toContain('read_bytes:U', 'write_bytes:1')
 			->and($answer)->toContain('read_bytes_rate:U')
 			->and($answer)->toContain('write_bytes_rate:1')
 			->and($answer)->toContain('md_ops_rate:U');

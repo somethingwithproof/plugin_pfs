@@ -12,7 +12,7 @@ Use the **Parallel Filesystem Summary** values. Each overview graph has its own 
 | `fill_max_pct` | Fill | High 90 | Fullest OST |
 | `targets_missing` | Fill or Imbalance | High 0.5 | Targets left out of the summary: missing, or no current capacity reading |
 | `targets_unhealthy` | Fill | High 0.5 | Targets whose condition flags are not in service; unknown when no target's condition is known |
-| `age` | Fill | High 3 x the poll interval | Seconds since the oldest observation behind the summary; numeric whenever the filesystem was ever observed, so it keeps rising while a node is silent |
+| `age` | Fill | High 3 x the poll interval | Seconds since the oldest byte capacity or inode observation. Check the throughput and metadata graphs separately for gaps in counter readings. |
 | `kbytes_avail` | Capacity | Low, in kilobytes | Unknown while any OST is missing, so it does not alert on an outage |
 | `read_bytes_rate`, `write_bytes_rate` | Throughput | High, in bytes per second, 2 polls | Filesystem read and write rates the reader computes; unknown for two or three polls after a reset |
 | `md_ops_rate` | Metadata Operations | High, in operations per second, 2 polls | Filesystem metadata operation rate, computed the same way |

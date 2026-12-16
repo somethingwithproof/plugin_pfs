@@ -282,7 +282,7 @@ The "Parallel Filesystem Summary" data source returns, from the reader's cache:
 | `fill_spread_pct` | Maximum minus minimum OST used percentage | `U` |
 | `targets_missing` | Targets in inventory with no recent observation | `U` |
 | `targets_unhealthy` | Targets with a non-healthy condition flag | `U` |
-| `age` | Seconds since the oldest contributing observation | Always numeric once observed |
+| `age` | Seconds since the oldest byte capacity or inode observation | Always numeric once observed |
 | `read_bytes_rate`, `write_bytes_rate`, `md_ops_rate` | Per-second rates of the aggregate counters, computed by the reader (GAUGE) | `U`, and `U` across a reset or member change |
 
 Thold thresholds and Maint device schedules apply with no change to either plugin (ADR 0002).

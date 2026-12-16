@@ -209,6 +209,7 @@ final class SummaryCalculator {
 
 		$members = [];
 		$at      = [];
+		$oldestCounterAt = [];
 
 		// Sum both OST counters in a single pass and reuse one sorted name list
 		// when both counters share identical contributing OST sets (the common case).
@@ -220,6 +221,7 @@ final class SummaryCalculator {
 
 			[$values[$counter], $members[$counter]] = self::guardHashed($sum['value'], $sum['hash'], $previous?->members[$counter] ?? null);
 			$at[$counter]                           = $values[$counter] === null ? 0 : $sum['at'];
+			$oldestCounterAt[$counter]              = $values[$counter] === null ? 0 : $sum['oldest'];
 		}
 
 		$values['ost_contributors'] = (float) $summed;
@@ -238,6 +240,7 @@ final class SummaryCalculator {
 		$values['mdt_contributors']             = (float) $sum['contributors'];
 		[$values['md_ops'], $members['md_ops']] = self::guard($sum, $previous?->members['md_ops'] ?? null);
 		$at['md_ops']                           = $values['md_ops'] === null ? 0 : (int) $sum['at'];
+		$oldestCounterAt['md_ops']              = $values['md_ops'] === null ? 0 : $sum['oldest'];
 
 		foreach (Summary::COUNTERS as $counter) {
 			$values[$counter . Summary::RATE_SUFFIX] = self::rate($counter, $values[$counter], $members[$counter], $at[$counter], $previous, $interval);
@@ -250,7 +253,20 @@ final class SummaryCalculator {
 			$oldestInode ??= $previous->inodeAt;
 		}
 
-		return new Summary($values, $members, $oldest, $now, $at, $oldestInode);
+		return new Summary($values, $members, $oldest, $now, $at, $oldestInode, $oldestCounterAt);
+	}
+
+	/**
+	 * A raw sum expires with its oldest contributor. Only a single read
+	 * time can serve as the baseline for a rate.
+	 */
+	private static function includeTime(int $at, int &$oldest, bool &$mixed): void {
+		if ($oldest === 0) {
+			$oldest = $at;
+		} elseif ($oldest !== $at) {
+			$mixed  = true;
+			$oldest = min($oldest, $at);
+		}
 	}
 
 	/**
@@ -263,8 +279,8 @@ final class SummaryCalculator {
 	 * @param int                 $interval
 	 *
 	 * @return array{
-	 *   read_bytes: array{value: ?float, hash: string, contributors: int, at: int},
-	 *   write_bytes: array{value: ?float, hash: string, contributors: int, at: int}
+	 *   read_bytes: array{value: ?float, hash: string, contributors: int, at: int, oldest: int},
+	 *   write_bytes: array{value: ?float, hash: string, contributors: int, at: int, oldest: int}
 	 * }
 	 */
 	private static function sumOstCounters(array $osts, int $newest, int $interval): array {
@@ -362,13 +378,7 @@ final class SummaryCalculator {
 
 				$prevRead = $targetName;
 
-				if (!$readMulti) {
-					if ($readAt === 0) {
-						$readAt = $readObs->observedAt;
-					} elseif ($readAt !== $readObs->observedAt) {
-						$readMulti = true;
-					}
-				}
+				self::includeTime($readObs->observedAt, $readAt, $readMulti);
 			}
 
 			if (!$rCounted || !$present) {
@@ -379,13 +389,7 @@ final class SummaryCalculator {
 				$writeTotal += $writeVal;
 				$writeCont++;
 
-				if (!$writeMulti) {
-					if ($writeAt === 0) {
-						$writeAt = $writeObs->observedAt;
-					} elseif ($writeAt !== $writeObs->observedAt) {
-						$writeMulti = true;
-					}
-				}
+				self::includeTime($writeObs->observedAt, $writeAt, $writeMulti);
 			}
 
 			if (!$wCounted || !$present) {
@@ -449,12 +453,14 @@ final class SummaryCalculator {
 				'hash'         => $readHash,
 				'contributors' => $readCont,
 				'at'           => $readMulti ? 0 : $readAt,
+				'oldest'       => $readAt,
 			],
 			'write_bytes' => [
 				'value'        => $writeComp ? $writeTotal : null,
 				'hash'         => $writeHash,
 				'contributors' => $writeCont,
 				'at'           => $writeMulti ? 0 : $writeAt,
+				'oldest'       => $writeAt,
 			],
 		];
 	}
@@ -560,14 +566,14 @@ final class SummaryCalculator {
 	 * @param int                 $newest
 	 * @param int                 $interval
 	 *
-	 * @return array{value: ?float, members: list<string>, contributors: int, at: int} at is the read time every summed value shares, or 0
+	 * @return array{value: ?float, members: list<string>, contributors: int, at: int, oldest: int} at is the read time every summed value shares, or 0
 	 */
 	private static function sum(array $targets, array $metrics, int $newest, int $interval): array {
 		$total        = 0.0;
 		$members      = [];
 		$contributors = 0;
 		$complete     = $targets !== [];
-		$singleTime   = 0;
+		$oldest       = 0;
 		$multipleTime = false;
 
 		foreach ($targets as $target) {
@@ -624,13 +630,7 @@ final class SummaryCalculator {
 				$members[] = $targetName . ':' . $metric;
 				$counted   = true;
 
-				if (!$multipleTime) {
-					if ($singleTime === 0) {
-						$singleTime = $observation->observedAt;
-					} elseif ($singleTime !== $observation->observedAt) {
-						$multipleTime = true;
-					}
-				}
+				self::includeTime($observation->observedAt, $oldest, $multipleTime);
 			}
 
 			if ($counted) {
@@ -648,7 +648,8 @@ final class SummaryCalculator {
 			'value'        => $complete ? $total : null,
 			'members'      => $members,
 			'contributors' => $contributors,
-			'at'           => $multipleTime ? 0 : $singleTime,
+			'at'           => $multipleTime ? 0 : $oldest,
+			'oldest'       => $oldest,
 		];
 	}
 
@@ -686,7 +687,7 @@ final class SummaryCalculator {
 	 * Guard a summed counter against member-set churn using streaming SHA-1
 	 * hashing so 100k+ target member lists never allocate a multi-MB joined string.
 	 *
-	 * @param array{value: ?float, members: list<string>, contributors: int, at: int} $sum
+	 * @param array{value: ?float, members: list<string>, contributors: int, at: int, oldest: int} $sum
 	 * @param ?string                                                                 $previous
 	 *
 	 * @return array{0: ?float, 1: string} the value to publish and the member hash to keep

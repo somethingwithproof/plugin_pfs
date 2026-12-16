@@ -232,6 +232,8 @@ final class CacheRepository {
 
 		if ($metric === 'inode_max_pct') {
 			$observedAt = $summary->inodeAt ?? $observedAt;
+		} elseif (in_array($metric, Summary::COUNTERS, true)) {
+			$observedAt = $summary->counterObservedAt($metric);
 		}
 
 		return db_execute_prepared('INSERT INTO plugin_pfs_summary (filesystem_id, metric, value, value_kib, members, observed_at, computed_at)
