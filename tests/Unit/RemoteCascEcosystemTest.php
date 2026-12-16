@@ -71,12 +71,22 @@ it('serves Cacti scalar remote actions for the local poller only', function (str
 	$config = $GLOBALS['config'];
 	$rows   = $GLOBALS['__pfs_db_rows'];
 	$writes = $GLOBALS['__pfs_db_exec'];
+	$local  = $GLOBALS['local_db_cnn_id'] ?? null;
 
 	$GLOBALS['config']['poller_id'] = $pollerId;
-	$GLOBALS['__pfs_db_rows'] = [
+	$GLOBALS['local_db_cnn_id'] = new PfsTestConnection([
 		'FROM plugin_pfs_filesystem' => [
 			['id' => 10, 'name' => 'scratch', 'backend' => 'lustre', 'poller_id' => 2, 'expected_interval' => 300, 'admin_state' => 'enabled'],
 			['id' => 11, 'name' => 'archive', 'backend' => 'gpfs', 'poller_id' => 3, 'expected_interval' => 120, 'admin_state' => 'disabled'],
+		],
+		'FROM plugin_pfs_node_health' => [['node_id' => 3, 'outcome' => 'failed', 'error' => 'timeout']],
+		'FROM plugin_pfs_reader' => [['poller_id' => 2, 'last_completed' => 1800001000]],
+		'FROM plugin_pfs_node' => [['id' => 3, 'filesystem_id' => 10, 'name' => 'oss01', 'role' => 'oss', 'poller_id' => 2, 'endpoint' => '10.20.0.11', 'port' => 22, 'ssh_user' => 'pfsread', 'access_method' => 'ssh', 'admin_state' => 'enabled']],
+	]);
+	$GLOBALS['__pfs_db_rows'] = [
+		'FROM plugin_pfs_filesystem' => [
+			['id' => 9, 'name' => 'main', 'backend' => 'lustre', 'poller_id' => 1, 'expected_interval' => 300, 'admin_state' => 'enabled'],
+			['id' => 10, 'name' => 'old-scratch', 'backend' => 'lustre', 'poller_id' => 2, 'expected_interval' => 300, 'admin_state' => 'enabled'],
 		],
 	];
 
@@ -86,9 +96,10 @@ it('serves Cacti scalar remote actions for the local poller only', function (str
 		expect($GLOBALS['__pfs_db_exec'])->toBe($writes);
 	} finally {
 		$json = ob_get_clean();
-		$GLOBALS['config']        = $config;
-		$GLOBALS['__pfs_db_rows'] = $rows;
-		$GLOBALS['__pfs_db_exec'] = $writes;
+		$GLOBALS['local_db_cnn_id'] = $local;
+		$GLOBALS['config']          = $config;
+		$GLOBALS['__pfs_db_rows']   = $rows;
+		$GLOBALS['__pfs_db_exec']   = $writes;
 	}
 
 	expect($handled)->toBeTrue();
@@ -100,16 +111,91 @@ it('serves Cacti scalar remote actions for the local poller only', function (str
 	if ($action === 'pfs_health') {
 		expect($report['poller_id'])->toBe((int) $pollerId)
 			->and($report)->not->toHaveKeys(['summary', 'status'])
+			->and($report['last_completed'])->toBe($name === 'scratch' ? 1800001000 : 0)
+			->and($report['filesystems'][0]['nodes_failed'])->toBe($name === 'scratch' ? 1 : 0)
 			->and($report['filesystems'][0])->toHaveKey('severity');
 	} else {
-		expect($report['filesystems'][0]['expected_interval'])->toBe($name === 'scratch' ? 300 : 120);
+		expect($report['filesystems'][0]['expected_interval'])->toBe($name === 'archive' ? 120 : 300);
 	}
 })->with([
+	['pfs_inventory', 1, 'main'],
 	['pfs_inventory', 2, 'scratch'],
 	['pfs_inventory', '3', 'archive'],
+	['pfs_health', '1', 'main'],
 	['pfs_health', 2, 'scratch'],
 	['pfs_health', '3', 'archive'],
 ]);
+
+it('withholds a collector report on failed reads and accepts empty results after recovery', function (string $action, string $table) {
+	$config = $GLOBALS['config'];
+	$local  = $GLOBALS['local_db_cnn_id'] ?? null;
+	$rows   = [
+		'FROM plugin_pfs_filesystem' => [
+			['id' => 10, 'name' => 'scratch', 'backend' => 'lustre', 'poller_id' => 2, 'expected_interval' => 300, 'admin_state' => 'enabled'],
+		],
+		'FROM plugin_pfs_reader' => [['poller_id' => 2, 'last_completed' => 1800001000]],
+	];
+	$query = 'FROM plugin_pfs_' . $table;
+	$rows[$query] = false;
+
+	ob_start();
+	try {
+		$GLOBALS['config']['poller_id'] = 2;
+		$GLOBALS['local_db_cnn_id'] = new PfsTestConnection($rows);
+		expect(pfs_remote_agent($action))->toBe($action)
+			->and(ob_get_contents())->toBe('');
+
+		$GLOBALS['local_db_cnn_id']->rows[$query] = [];
+		expect(pfs_remote_agent($action))->toBeTrue();
+	} finally {
+		$json = ob_get_clean();
+		$GLOBALS['local_db_cnn_id'] = $local;
+		$GLOBALS['config']          = $config;
+	}
+
+	$report = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+	expect(array_column($report['filesystems'], 'name'))->toBe($table === 'filesystem' ? [] : ['scratch']);
+})->with([
+	['pfs_inventory', 'filesystem'],
+	['pfs_health', 'filesystem'],
+	['pfs_health', 'reader'],
+	['pfs_health', 'node ORDER BY'],
+	['pfs_health', 'node_health'],
+	['pfs_health', 'target'],
+	['pfs_health', 'observation'],
+]);
+
+it('never substitutes the main database when the local collector connection is unavailable', function () {
+	$config = $GLOBALS['config'];
+	$rows   = $GLOBALS['__pfs_db_rows'];
+	$local  = $GLOBALS['local_db_cnn_id'] ?? null;
+
+	ob_start();
+	try {
+		$GLOBALS['config']['poller_id'] = 2;
+		$GLOBALS['__pfs_db_rows'] = [
+			'FROM plugin_pfs_filesystem' => [
+				['id' => 10, 'name' => 'old-scratch', 'backend' => 'lustre', 'poller_id' => 2, 'expected_interval' => 300, 'admin_state' => 'enabled'],
+			],
+		];
+
+		foreach ([null, false] as $missing) {
+			$GLOBALS['local_db_cnn_id'] = $missing;
+			expect(pfs_remote_agent('pfs_health'))->toBe('pfs_health')
+				->and(pfs_remote_agent('pfs_inventory'))->toBe('pfs_inventory');
+		}
+
+		$response = pfs_remote_agent(['action' => 'pfs_inventory', 'poller_id' => 2]);
+		expect(array_column($response['result']['filesystems'], 'name'))->toBe(['old-scratch']);
+	} finally {
+		$output = ob_get_clean();
+		$GLOBALS['local_db_cnn_id'] = $local;
+		$GLOBALS['config']          = $config;
+		$GLOBALS['__pfs_db_rows']   = $rows;
+	}
+
+	expect($output)->toBe('');
+});
 
 it('keeps array remote actions and unrelated hooks silent and never serves an unscoped scalar report', function () {
 	$config = $GLOBALS['config'];

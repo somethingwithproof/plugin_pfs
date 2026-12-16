@@ -601,14 +601,18 @@ final class CascProvider {
 	/**
 	 * Build a structured health and imbalance summary from stored records only.
 	 *
-	 * @return array{plugin: string, status: string, checked_at: string, summary: array<string, int>, filesystems: list<array<string, mixed>>}
+	 * @param int $pollerId Positive for a collector report, which must not treat failed reads as empty results.
+	 * @return ($pollerId is positive-int
+	 *     ? array{plugin: string, poller_id: int, checked_at: string, last_completed: int, filesystems: list<array<string, mixed>>}
+	 *     : array{plugin: string, status: string, checked_at: string, summary: array<string, int>, filesystems: list<array<string, mixed>>})
 	 */
-	public function health(): array {
+	public function health(int $pollerId = 0): array {
+		$scoped      = $pollerId > 0;
 		$now         = $this->clock->now();
-		$filesystems = $this->filesystems->all();
-		$nodes       = $this->nodes->all();
-		$nodeHealth  = $this->nodeHealth->all();
-		$runs        = $this->runs->all();
+		$filesystems = $this->filesystems->all($scoped);
+		$nodes       = $this->nodes->all($scoped);
+		$nodeHealth  = $this->nodeHealth->all($scoped);
+		$runs        = $this->runs->all($scoped);
 
 		$nodesByFs = [];
 
@@ -631,6 +635,10 @@ final class CascProvider {
 		$warning  = false;
 
 		foreach ($filesystems as $fs) {
+			if ($scoped && $fs->pollerId !== $pollerId) {
+				continue;
+			}
+
 			if ($fs->enabled()) {
 				$summary['filesystems_enabled']++;
 			}
@@ -641,8 +649,8 @@ final class CascProvider {
 				$summary['filesystems_in_maintenance']++;
 			}
 
-			$fsTargets = $this->targets->forFilesystem($fs->id);
-			$fsObs     = $this->observations->forFilesystem($fs->id);
+			$fsTargets = $this->targets->forFilesystem($fs->id, $scoped);
+			$fsObs     = $this->observations->forFilesystem($fs->id, $scoped);
 			$sumTargets = [];
 
 			foreach ($fsTargets as $target) {
@@ -691,6 +699,16 @@ final class CascProvider {
 				'headroom_min_pct'   => $imbalance['headroom_min_pct'],
 				'missing_targets'    => $imbalance['missing_targets'],
 				'top_skewed_targets' => $imbalance['top_skewed_targets'],
+			];
+		}
+
+		if ($scoped) {
+			return [
+				'plugin'         => 'pfs',
+				'poller_id'      => $pollerId,
+				'checked_at'     => gmdate('Y-m-d\TH:i:s\Z', $now),
+				'last_completed' => $runs[$pollerId]->lastCompleted ?? 0,
+				'filesystems'    => $fsRows,
 			];
 		}
 

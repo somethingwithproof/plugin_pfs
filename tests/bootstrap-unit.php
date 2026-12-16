@@ -82,8 +82,16 @@ if (!function_exists('set_config_option')) {
 $GLOBALS['__pfs_db_exec'] = [];
 $GLOBALS['__pfs_db_rows'] = [];
 
-function pfs_test_rows(string $sql): mixed {
-	foreach ($GLOBALS['__pfs_db_rows'] as $needle => $rows) {
+// Collector web requests can have a different default and local database.
+final class PfsTestConnection extends PDO {
+	public function __construct(public array $rows) {
+	}
+}
+
+function pfs_test_rows(string $sql, $connection = false): mixed {
+	$results = $connection instanceof PfsTestConnection ? $connection->rows : $GLOBALS['__pfs_db_rows'];
+
+	foreach ($results as $needle => $rows) {
 		if (str_contains($sql, $needle)) {
 			return $rows;
 		}
@@ -107,13 +115,13 @@ if (!function_exists('db_execute_prepared')) {
 
 if (!function_exists('db_fetch_assoc_prepared')) {
 	function db_fetch_assoc_prepared($sql, $params = [], $log = true, $db_conn = false, $log_function = null) {
-		return pfs_test_rows($sql);
+		return pfs_test_rows($sql, $db_conn);
 	}
 }
 
 if (!function_exists('db_fetch_row_prepared')) {
 	function db_fetch_row_prepared($sql, $params = [], $log = true, $db_conn = false, $log_function = null) {
-		$rows = pfs_test_rows($sql);
+		$rows = pfs_test_rows($sql, $db_conn);
 
 		return $rows === false ? false : (is_array($rows) && isset($rows[0]) ? $rows[0] : []);
 	}
@@ -150,7 +158,7 @@ if (!function_exists('db_fetch_cell_prepared')) {
 			return $GLOBALS['__pfs_in_tx'] === [] ? 1 : array_shift($GLOBALS['__pfs_in_tx']);
 		}
 
-		$rows = pfs_test_rows($sql);
+		$rows = pfs_test_rows($sql, $db_conn);
 
 		return $rows === false ? false : (is_array($rows) && isset($rows[0]) ? reset($rows[0]) : 0);
 	}

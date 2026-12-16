@@ -720,44 +720,40 @@ final class EcosystemIntegration {
 	 * @return array<string, mixed>|null
 	 */
 	public function handleRemoteAgent(string $action, int $pollerId = 0): ?array {
-		if ($action === 'pfs_health') {
-			$report = $this->casc()->health();
-
-			if ($pollerId < 1) {
-				return $report;
+		try {
+			if ($action === 'pfs_health') {
+				return $this->casc()->health($pollerId);
 			}
 
-			return [
-				'plugin'      => $report['plugin'],
-				'poller_id'   => $pollerId,
-				'checked_at'  => $report['checked_at'],
-				'filesystems' => array_values(array_filter(
-					$report['filesystems'],
-					static fn (array $row): bool => ($row['poller_id'] ?? 0) === $pollerId,
-				)),
-			];
+			if ($action !== 'pfs_inventory') {
+				return null;
+			}
+
+			$filesystems = $this->filesystems->all($pollerId > 0);
+		} catch (\RuntimeException $error) {
+			if ($pollerId < 1) {
+				throw $error;
+			}
+
+			return null;
 		}
 
-		if ($action === 'pfs_inventory') {
-			$filesystems = array_values(array_filter(
-				$this->filesystems->all(),
-				static fn (Filesystem $fs): bool => $pollerId < 1 || $fs->pollerId === $pollerId,
-			));
+		$filesystems = array_values(array_filter(
+			$filesystems,
+			static fn (Filesystem $fs): bool => $pollerId < 1 || $fs->pollerId === $pollerId,
+		));
 
-			return [
-				'plugin'      => 'pfs',
-				'filesystems' => array_map(static fn (Filesystem $fs): array => [
-					'id'                => $fs->id,
-					'name'              => $fs->name,
-					'backend'           => $fs->backend,
-					'poller_id'         => $fs->pollerId,
-					'expected_interval' => $fs->interval,
-					'admin_state'       => $fs->adminState->value,
-				], $filesystems),
-			];
-		}
-
-		return null;
+		return [
+			'plugin'      => 'pfs',
+			'filesystems' => array_map(static fn (Filesystem $fs): array => [
+				'id'                => $fs->id,
+				'name'              => $fs->name,
+				'backend'           => $fs->backend,
+				'poller_id'         => $fs->pollerId,
+				'expected_interval' => $fs->interval,
+				'admin_state'       => $fs->adminState->value,
+			], $filesystems),
+		];
 	}
 
 	/**

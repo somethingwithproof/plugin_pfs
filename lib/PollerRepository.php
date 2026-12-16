@@ -20,7 +20,7 @@
 namespace Somethingwithproof\Pfs;
 
 /**
- * Cacti's pollers, read for the registry forms. Read only.
+ * Read-only access to Cacti's poller registry.
  */
 final class PollerRepository {
 	/**
@@ -29,6 +29,13 @@ final class PollerRepository {
 	 * @param \PDO|false $connection
 	 */
 	public function __construct(private readonly \PDO|false $connection) {
+	}
+
+	/** Check that the requested collector is registered and enabled. */
+	public function enabled(int $pollerId): bool {
+		$count = db_fetch_cell_prepared("SELECT COUNT(*) FROM poller WHERE id = ? AND disabled = ''", [$pollerId], '', false, $this->connection);
+
+		return (int) $count === 1;
 	}
 
 	/**
