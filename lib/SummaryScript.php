@@ -26,10 +26,9 @@ namespace Somethingwithproof\Pfs;
  *
  * Gauges are served while their oldest contributing observation is
  * current or delayed, counters and their rates only while it is current
- * (ADR 0012), and age whenever anything was ever observed. A rate is also
- * served only while the counter it comes from was read recently enough to
- * be current: that read can trail the capacity read the summary time is
- * taken from.
+ * (ADR 0012), and age whenever anything was ever observed. A counter can
+ * trail capacity. Its oldest contribution must still be current, and a
+ * rate also needs a common read time.
  */
 final class SummaryScript {
 	/**
@@ -87,7 +86,9 @@ final class SummaryScript {
 		}
 
 		foreach (Summary::COUNTERS as $name) {
-			$pairs[] = $name . ':' . ($freshness === Freshness::Current ? Number::format($summary?->value($name)) : 'U');
+			$read    = $evaluator->evaluate($summary?->counterObservedAt($name) ?? 0, $interval);
+			$served  = $freshness === Freshness::Current && $read === Freshness::Current;
+			$pairs[] = $name . ':' . ($served ? Number::format($summary?->value($name)) : 'U');
 		}
 
 		foreach (Summary::COUNTERS as $counter) {

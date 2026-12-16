@@ -27,6 +27,7 @@ Phase 1, Lustre observation. Not released: pilots on real filesystems, the exter
 
 ### Fixed
 
+- The Throughput and Metadata Operations graphs now show a gap when any contributing counter is overdue, even if another node reported fresh capacity.
 - After a collector clock correction, the reader retries nodes whose last attempt is more than one polling interval in the future.
 - The Fill graph now includes current inode use even when a target cannot report byte capacity. Inode-only reads report missing byte capacity and preserve the age of the last byte reading.
 - The imbalance report no longer flags exhausted space or inodes just because fill rounded up to 100%. A present target can also report an explicit out-of-space condition.

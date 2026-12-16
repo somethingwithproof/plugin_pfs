@@ -62,6 +62,7 @@ final readonly class Summary {
 	 * @param array<string, string> $members   counter => hash of the targets (and operations) summed
 	 * @param array<string, int>    $counterAt counter => the read time every summed value shares, 0 when the sum is unknown or its values were read at different times
 	 * @param ?int                  $inodeAt   oldest inode observation, null for summaries without a separate inode time
+	 * @param array<string, int>    $oldestCounterAt oldest observation in each sum, including sums from different reads
 	 */
 	public function __construct(
 		public array $values,
@@ -70,6 +71,7 @@ final readonly class Summary {
 		public int $computedAt,
 		public array $counterAt = [],
 		public ?int $inodeAt = null,
+		private array $oldestCounterAt = [],
 	) {
 		$this->capacityAt = $observedAt;
 		$this->observedAt = $inodeAt !== null && ($observedAt === 0 || $inodeAt < $observedAt) ? $inodeAt : $observedAt;
@@ -90,6 +92,13 @@ final readonly class Summary {
 	 */
 	public function value(string $metric): ?float {
 		return $this->values[$metric] ?? null;
+	}
+
+	/** Older caches stamped raw counters with capacity time. Prefer the
+	 * shared read time when available, even before the first new poll.
+	 */
+	public function counterObservedAt(string $counter): int {
+		return ($this->counterAt[$counter] ?? 0) ?: ($this->oldestCounterAt[$counter] ?? 0);
 	}
 
 	/** The counter a rate is computed from, or null when $metric is not a rate. */

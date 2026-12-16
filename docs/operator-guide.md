@@ -44,7 +44,7 @@ Each filesystem is one Cacti device. Its targets (OSTs and MDTs) are the indexes
 
 | Graph | Values | Unknown when |
 |---|---|---|
-| Fill (overview) | Maximum, mean, and minimum OST used percentage and maximum target inode used percentage; target totals, missing and unhealthy counts, and seconds since the oldest observation behind the summary, printed under this graph | Capacity percentages: no target has a current reading for that metric; data age: never observed |
+| Fill (overview) | Maximum, mean and minimum OST used percentage, maximum target inode used percentage and counts of total, missing and unhealthy targets. The graph also prints seconds since the oldest byte capacity or inode observation. | A percentage is unknown when no target has a current reading for that metric. Age is unknown until the first byte capacity or inode observation. |
 | Imbalance (overview) | Spread of OST used percentages (maximum minus minimum) | No OST has a current capacity reading |
 | Capacity (overview) | Filesystem total and available kilobytes | Any OST is missing or stale, so the total would be partial |
 | Throughput (overview) | Filesystem read and write bytes per second, and the read and write rate gauges for alerts (printed under the graph) | Any OST is missing, stale, unhealthy without its counter, or reset in the interval; the rate gauges also for two or three polls after a reset |
@@ -58,6 +58,7 @@ Rules behind the table:
 - **Unknown is a gap, never zero.** A missing target, a failed read, or a value the node did not print is drawn as a gap.
 - **Counters** are stored raw as DERIVE with minimum 0. A reset (a decrease, a changed `start_time`, a different node answering after failover, or an unknown previous value) makes exactly one interval unknown.
 - **Freshness.** A value is current while its age is at most one and a half intervals, delayed up to three, and stale after that. Gauges are served while current or delayed; counters and the summary's rate gauges only while current, so a missed read is a gap and not a flat line followed by a doubled rate.
+- **Aggregate counters.** Each total expires when its oldest reading exceeds one and a half intervals. With current capacity and a 300-second interval, a total is still current at 450 seconds and becomes unknown at 451 seconds. A recent capacity reading cannot extend that deadline. Rate gauges also require all contributors to share a read time.
 - **Idle targets.** Lustre does not print a counter that has never counted since its start time. The filesystem sums count it as zero for a target that is present, in service, and reported its other values in that read; the per-target graph still shows a gap ([ADR 0013](decisions/0013-absent-counter-lines-count-as-zero-in-sums.md)).
 - **Target set changes.** When a target joins or leaves a sum, that sum is unknown for one poll, so its whole history is not drawn as one interval.
 - **Missing targets** keep their index, data sources, and history until an administrator ignores them in the registry.
@@ -71,7 +72,9 @@ Rules behind the table:
 4. If you are upgrading from a pre-release version that predates the rate gauges, preserve any Throughput and Metadata graph history you need, then delete and recreate those overview graphs. Their existing RRD files do not contain the new rate data sources.
 5. Resume polling with fresh script server processes only after all hosts match. Check the health page and the Cacti log. A template or query file problem is reported there, not silently skipped.
 
-**Rollback.** Byte and inode readings now have separate timestamps in `plugin_pfs_summary`. Older script servers assume a single timestamp, even when the database schema matches. Pause polling again and wait for readers and script servers to exit. Restore the previous plugin on every host and restore the matching pre-upgrade databases and RRD files before restarting any poller.
+Older caches lack the oldest counter timestamp for totals that combine readings from different times. Wait for the first successful reader update after upgrading before relying on those totals.
+
+**Rollback.** The reader now records separate timestamps for byte capacity, inode usage and aggregate counters in `plugin_pfs_summary`. Older script servers can misinterpret those timestamps even when the database schema matches. Pause polling again and wait for readers and script servers to exit. Restore the previous plugin on every host and restore the matching pre-upgrade databases and RRD files before restarting any poller.
 
 Downgrading to an older plugin version is refused when the database schema is newer than the code; restore the backup taken before the upgrade instead.
 
