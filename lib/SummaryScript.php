@@ -24,7 +24,7 @@ namespace Somethingwithproof\Pfs;
  * summary value as name:value pairs in one call (ADR 0011), from the summary
  * the reader stored. Nothing here contacts a node.
  *
- * Gauges are served while the summary's oldest contributing observation is
+ * Gauges are served while their oldest contributing observation is
  * current or delayed, counters and their rates only while it is current
  * (ADR 0012), and age whenever anything was ever observed. A rate is also
  * served only while the counter it comes from was read recently enough to
@@ -68,16 +68,19 @@ final class SummaryScript {
 	 * @return string
 	 */
 	public static function format(?Summary $summary, int $interval, Clock $clock): string {
-		// With no contributing targets the retained timestamp is for age
-		// alone. It cannot make counts or unrelated counters current.
+		// Missing counts track byte capacity. An inode-only reading or a
+		// retained timestamp cannot make unrelated counters current.
 		$missing   = $summary?->value('targets_missing');
+		$evaluator = new FreshnessEvaluator($clock);
 		$freshness = $summary === null || ($missing !== null && $missing === $summary->value('targets_total'))
 			? Freshness::Never
-			: (new FreshnessEvaluator($clock))->evaluate($summary->observedAt, $interval);
+			: $evaluator->evaluate($summary->capacityAt, $interval);
+		$inode     = $summary?->inodeAt === null ? $freshness : $evaluator->evaluate($summary->inodeAt, $interval);
 		$pairs     = [];
 
 		foreach (Summary::GAUGES as $name) {
-			$served  = $freshness === Freshness::Current || $freshness === Freshness::Delayed;
+			$state   = $name === 'inode_max_pct' ? $inode : $freshness;
+			$served  = $state === Freshness::Current || $state === Freshness::Delayed;
 			$pairs[] = $name . ':' . ($served ? Number::format($summary?->value($name)) : 'U');
 		}
 
@@ -86,7 +89,7 @@ final class SummaryScript {
 		}
 
 		foreach (Summary::COUNTERS as $counter) {
-			$read    = (new FreshnessEvaluator($clock))->evaluate($summary?->counterAt[$counter] ?? 0, $interval);
+			$read    = $evaluator->evaluate($summary?->counterAt[$counter] ?? 0, $interval);
 			$served  = $freshness === Freshness::Current && $read === Freshness::Current;
 			$pairs[] = $counter . Summary::RATE_SUFFIX . ':' . ($served ? Number::format($summary?->value($counter . Summary::RATE_SUFFIX)) : 'U');
 		}

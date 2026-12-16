@@ -228,7 +228,11 @@ final class CacheRepository {
 
 		// A rate row keeps its counter's read time, which the next run's rate
 		// is measured from (SummaryRepository).
-		$observedAt = $counter === null ? $summary->observedAt : ($summary->counterAt[$counter] ?? 0);
+		$observedAt = $counter === null ? $summary->capacityAt : ($summary->counterAt[$counter] ?? 0);
+
+		if ($metric === 'inode_max_pct') {
+			$observedAt = $summary->inodeAt ?? $observedAt;
+		}
 
 		return db_execute_prepared('INSERT INTO plugin_pfs_summary (filesystem_id, metric, value, value_kib, members, observed_at, computed_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?)

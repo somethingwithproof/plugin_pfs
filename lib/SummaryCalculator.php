@@ -26,8 +26,9 @@ namespace Somethingwithproof\Pfs;
  * Targets an administrator ignored are left out entirely. Of the rest, a
  * target contributes to fill when it is present and its capacity is known
  * and was observed within one interval of the newest observation; every
- * other target is counted in targets_missing. Fill statistics are over the
- * contributing OSTs. Sums that would be partial are unknown instead:
+ * other target is counted in targets_missing. Inode usage depends only on
+ * the target's inode counts in the same interval. Fill statistics are over
+ * the contributing OSTs. Sums that would be partial are unknown instead:
  * capacity totals need every OST, and the aggregate counters need every OST
  * (or MDT) present with a current, continuous value.
  *
@@ -102,6 +103,7 @@ final class SummaryCalculator {
 		$fillMin         = null;
 		$fillMax         = null;
 		$inodeMax        = null;
+		$oldestInode     = null;
 
 		foreach ($targets as $target) {
 			if ($target->review === Review::Ignored) {
@@ -126,6 +128,19 @@ final class SummaryCalculator {
 				$mdts[] = $target;
 			}
 
+			$filesTotal = $target->values['files_total'] ?? null;
+			$filesFree  = $target->values['files_free'] ?? null;
+
+			if ($target->presence === Presence::Present && $filesTotal !== null && $filesFree !== null) {
+				$inodeAt = min($filesTotal->observedAt, $filesFree->observedAt);
+				$inode   = UsedPercent::inodes($filesTotal->value, $filesFree->value);
+
+				if ($inode !== null && $inodeAt > 0 && $newest - $inodeAt < $interval) {
+					$inodeMax    = $inodeMax === null ? $inode : max($inodeMax, $inode);
+					$oldestInode = $oldestInode === null ? $inodeAt : min($oldestInode, $inodeAt);
+				}
+			}
+
 			$total = $target->values['kbytes_total'] ?? null;
 			$free  = $target->values['kbytes_free'] ?? null;
 			$avail = $target->values['kbytes_avail'] ?? null;
@@ -148,12 +163,6 @@ final class SummaryCalculator {
 
 			if ($oldest === 0 || $total->observedAt < $oldest) {
 				$oldest = $total->observedAt;
-			}
-
-			$inode = UsedPercent::inodes(($target->values['files_total'] ?? null)?->value, ($target->values['files_free'] ?? null)?->value);
-
-			if ($inode !== null && ($inodeMax === null || $inode > $inodeMax)) {
-				$inodeMax = $inode;
 			}
 
 			if ($isOst) {
@@ -235,11 +244,11 @@ final class SummaryCalculator {
 		}
 
 		// An empty read must not reset the age of the last usable summary.
-		if ($contributors === 0 && $previous !== null) {
+		if ($contributors === 0 && $oldestInode === null && $previous !== null) {
 			$oldest = $previous->observedAt;
 		}
 
-		return new Summary($values, $members, $oldest, $now, $at);
+		return new Summary($values, $members, $oldest, $now, $at, $oldestInode);
 	}
 
 	/**

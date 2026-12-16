@@ -51,18 +51,28 @@ final readonly class Summary {
 	/** Computed when the data source is polled, from observedAt. */
 	public const AGE = 'age';
 
+	/** Oldest contributing observation, or the last usable time on an empty read. */
+	public int $observedAt;
+
+	/** Byte capacity time, independent of the inode gauge. */
+	public int $capacityAt;
+
 	/**
 	 * @param array<string, ?float> $values    metric => value, for every name in GAUGES, COUNTERS, and RATES
 	 * @param array<string, string> $members   counter => hash of the targets (and operations) summed
 	 * @param array<string, int>    $counterAt counter => the read time every summed value shares, 0 when the sum is unknown or its values were read at different times
+	 * @param ?int                  $inodeAt   oldest inode observation, null for summaries without a separate inode time
 	 */
 	public function __construct(
 		public array $values,
 		public array $members,
-		public int $observedAt,
+		int $observedAt,
 		public int $computedAt,
 		public array $counterAt = [],
+		public ?int $inodeAt = null,
 	) {
+		$this->capacityAt = $observedAt;
+		$this->observedAt = $inodeAt !== null && ($observedAt === 0 || $inodeAt < $observedAt) ? $inodeAt : $observedAt;
 	}
 
 	/**
