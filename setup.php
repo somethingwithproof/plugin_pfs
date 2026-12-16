@@ -680,21 +680,22 @@ function pfs_user_view_allowed(int $userId): bool {
 /**
  * Construct the decoupled ecosystem integration facade.
  *
+ * @param \PDO|false $connection Explicit collector database or Cacti's default.
  * @return \Somethingwithproof\Pfs\EcosystemIntegration
  */
-function pfs_ecosystem(): \Somethingwithproof\Pfs\EcosystemIntegration {
+function pfs_ecosystem(\PDO|false $connection = false): \Somethingwithproof\Pfs\EcosystemIntegration {
 	$clock = new \Somethingwithproof\Pfs\SystemClock();
 
 	return new \Somethingwithproof\Pfs\EcosystemIntegration(
-		new \Somethingwithproof\Pfs\Schema(false),
-		new \Somethingwithproof\Pfs\SettingsRepository(false),
-		new \Somethingwithproof\Pfs\FilesystemRepository(false, $clock),
-		new \Somethingwithproof\Pfs\NodeRepository(false, $clock),
-		new \Somethingwithproof\Pfs\NetworkRepository(false, $clock),
-		new \Somethingwithproof\Pfs\TargetRepository(false),
-		new \Somethingwithproof\Pfs\ObservationRepository(false),
-		new \Somethingwithproof\Pfs\NodeHealthRepository(false),
-		new \Somethingwithproof\Pfs\ReaderRepository(false, $clock),
+		new \Somethingwithproof\Pfs\Schema($connection),
+		new \Somethingwithproof\Pfs\SettingsRepository($connection),
+		new \Somethingwithproof\Pfs\FilesystemRepository($connection, $clock),
+		new \Somethingwithproof\Pfs\NodeRepository($connection, $clock),
+		new \Somethingwithproof\Pfs\NetworkRepository($connection, $clock),
+		new \Somethingwithproof\Pfs\TargetRepository($connection),
+		new \Somethingwithproof\Pfs\ObservationRepository($connection),
+		new \Somethingwithproof\Pfs\NodeHealthRepository($connection),
+		new \Somethingwithproof\Pfs\ReaderRepository($connection, $clock),
 		\Somethingwithproof\Pfs\BackendRegistry::production(),
 		$clock,
 		function (int $userId): bool {
@@ -775,7 +776,7 @@ function pfs_remote_agent($data) {
  * @return bool|string True if handled, otherwise the action for the next hook.
  */
 function pfs_serve_remote_action(string $action): bool|string {
-	global $config;
+	global $config, $local_db_cnn_id;
 
 	if ($action !== 'pfs_inventory' && $action !== 'pfs_health') {
 		return $action;
@@ -794,7 +795,18 @@ function pfs_serve_remote_action(string $action): bool|string {
 		return $action;
 	}
 
-	$result = pfs_ecosystem()->handleRemoteAgent($action, $pollerId);
+	// Cacti defaults online collector web requests to the main database.
+	$connection = false;
+
+	if ($pollerId > 1) {
+		if (!$local_db_cnn_id instanceof \PDO) {
+			return $action;
+		}
+
+		$connection = $local_db_cnn_id;
+	}
+
+	$result = pfs_ecosystem($connection)->handleRemoteAgent($action, $pollerId);
 
 	if ($result === null) {
 		return $action;

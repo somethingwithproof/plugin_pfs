@@ -89,10 +89,15 @@ final class ReaderRepository {
 	/**
 	 * @return array<int, ReaderRun> poller id => last run
 	 */
-	public function all(): array {
+	public function all(bool $strict = false): array {
+		$result = db_fetch_assoc_prepared('SELECT * FROM plugin_pfs_reader ORDER BY poller_id', [], true, $this->connection);
+
+		if ($strict && !is_array($result)) {
+			throw new \RuntimeException('Reader runs could not be read');
+		}
 		$out = [];
 
-		foreach (Row::rows(db_fetch_assoc_prepared('SELECT * FROM plugin_pfs_reader ORDER BY poller_id', [], true, $this->connection)) as $row) {
+		foreach (Row::rows($result) as $row) {
 			$run = ReaderRun::fromRow($row);
 
 			if ($run !== null) {

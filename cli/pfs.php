@@ -26,6 +26,7 @@
  *   php plugins/pfs/cli/pfs.php plan <file> [--format=yaml|xml] [--output=text|json]
  *   php plugins/pfs/cli/pfs.php apply <file> --confirm=<PLAN_HASH> [--format=yaml|xml]
  *   php plugins/pfs/cli/pfs.php health [--format=text|json]
+ *   php plugins/pfs/cli/pfs.php collector --poller=ID
  *
  * Parses on PHP 8.0 and refuses to run below PHP 8.2.
  */
@@ -47,12 +48,13 @@ pfs_boot();
 $pfs_args = array_slice($argv, 1);
 
 if ($pfs_args === array() || in_array($pfs_args[0], array('-h', '--help', 'help'), true)) {
-	print "usage: pfs.php <export|validate|plan|apply|health> [options]\n";
+	print "usage: pfs.php <export|validate|plan|apply|health|collector> [options]\n";
 	print "  export [--format=yaml|xml]\n";
 	print "  validate <file> [--format=yaml|xml]\n";
 	print "  plan <file> [--format=yaml|xml] [--output=text|json]\n";
 	print "  apply <file> --confirm=<PLAN_HASH> [--format=yaml|xml]\n";
 	print "  health [--format=text|json]\n";
+	print "  collector --poller=ID (inventory and health as JSON)\n";
 	exit($pfs_args === array() ? 2 : 0);
 }
 
@@ -61,6 +63,19 @@ $pfs_format  = '';
 $pfs_output  = 'text';
 $pfs_confirm = '';
 $pfs_file    = '';
+
+if ($pfs_cmd === 'collector') {
+	if (count($pfs_args) !== 1 || !preg_match('/^--poller=([1-9][0-9]{0,4})$/D', $pfs_args[0], $match)
+		|| (int) $match[1] < 2 || (int) $match[1] > 65535) {
+		fwrite(STDERR, "usage: pfs.php collector --poller=ID (remote poller 2-65535)\n");
+		exit(2);
+	}
+
+	$client = new \Somethingwithproof\Pfs\CollectorReport(new \Somethingwithproof\Pfs\SystemClock());
+	$report = $client->fetch((int) $match[1], (int) $config['poller_id'], $config['url_path']);
+	print json_encode($report, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . PHP_EOL;
+	exit($report['retrieval'] === 'received' ? 0 : 1);
+}
 
 foreach ($pfs_args as $pfs_arg) {
 	if (strpos($pfs_arg, '--format=') === 0) {

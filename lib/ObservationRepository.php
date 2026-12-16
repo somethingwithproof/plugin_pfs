@@ -35,10 +35,15 @@ final class ObservationRepository {
 	/**
 	 * @return array<int, array<string, Observation>> target id => value name => observation
 	 */
-	public function forFilesystem(int $filesystemId): array {
+	public function forFilesystem(int $filesystemId, bool $strict = false): array {
+		$result = db_fetch_assoc_prepared('SELECT o.* FROM plugin_pfs_observation o INNER JOIN plugin_pfs_target t ON t.id = o.target_id WHERE t.filesystem_id = ?', [$filesystemId], true, $this->connection);
+
+		if ($strict && !is_array($result)) {
+			throw new \RuntimeException('Target observations could not be read');
+		}
 		$out = [];
 
-		foreach (Row::rows(db_fetch_assoc_prepared('SELECT o.* FROM plugin_pfs_observation o INNER JOIN plugin_pfs_target t ON t.id = o.target_id WHERE t.filesystem_id = ?', [$filesystemId], true, $this->connection)) as $row) {
+		foreach (Row::rows($result) as $row) {
 			$observation = Observation::fromRow($row);
 
 			if ($observation !== null) {

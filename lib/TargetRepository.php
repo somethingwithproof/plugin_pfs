@@ -35,10 +35,15 @@ final class TargetRepository {
 	/**
 	 * @return array<string, Target> target name => target
 	 */
-	public function forFilesystem(int $filesystemId): array {
+	public function forFilesystem(int $filesystemId, bool $strict = false): array {
+		$result = db_fetch_assoc_prepared('SELECT * FROM plugin_pfs_target WHERE filesystem_id = ? ORDER BY type, target_index', [$filesystemId], true, $this->connection);
+
+		if ($strict && !is_array($result)) {
+			throw new \RuntimeException('Filesystem targets could not be read');
+		}
 		$out = [];
 
-		foreach ($this->targets(Row::rows(db_fetch_assoc_prepared('SELECT * FROM plugin_pfs_target WHERE filesystem_id = ? ORDER BY type, target_index', [$filesystemId], true, $this->connection))) as $target) {
+		foreach ($this->targets(Row::rows($result)) as $target) {
 			$out[$target->name()] = $target;
 		}
 
