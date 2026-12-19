@@ -27,7 +27,7 @@ use Somethingwithproof\Pfs\Tests\DemoBackend;
 use Somethingwithproof\Pfs\UnknownBackend;
 use Somethingwithproof\Pfs\ValueSpec;
 
-require_once dirname(__DIR__) . '/Support/DemoBackend.php';
+require_once dirname(__DIR__) . '/support/DemoBackend.php';
 
 /**
  * Inputs every backend must survive: nothing it parses may throw, invent a

@@ -27,7 +27,7 @@ use Somethingwithproof\Pfs\CactiObjectRepository;
 use Somethingwithproof\Pfs\TemplateInstaller;
 use Somethingwithproof\Pfs\Tests\Scratch;
 
-require_once dirname(__DIR__) . '/Support/Scratch.php';
+require_once dirname(__DIR__) . '/support/Scratch.php';
 
 beforeEach(function () {
 	$GLOBALS['__pfs_options'] = [];

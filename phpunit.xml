@@ -16,9 +16,9 @@
     </php>
     <testsuites>
         <testsuite name="Plugin Pfs">
-            <directory>tests/Quality</directory>
-            <directory>tests/Security</directory>
-            <directory>tests/Unit</directory>
+            <directory suffix="_test.php">tests/quality</directory>
+            <directory suffix="_test.php">tests/security</directory>
+            <directory suffix="_test.php">tests/unit</directory>
         </testsuite>
     </testsuites>
     <source>

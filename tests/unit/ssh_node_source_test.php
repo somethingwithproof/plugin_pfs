@@ -32,7 +32,7 @@ use Somethingwithproof\Pfs\Settings;
 use Somethingwithproof\Pfs\SshNodeSource;
 use Somethingwithproof\Pfs\Tests\Scratch;
 
-require_once dirname(__DIR__) . '/Support/Scratch.php';
+require_once dirname(__DIR__) . '/support/Scratch.php';
 
 final class PfsRecordingRunner implements ProcessRunner {
 	/** @var array<int, list<string>> */
