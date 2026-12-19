@@ -23,7 +23,7 @@ use Somethingwithproof\Pfs\LustreBackend;
 use Somethingwithproof\Pfs\ProcRunner;
 use Somethingwithproof\Pfs\Tests\Scratch;
 
-require_once dirname(__DIR__) . '/Support/Scratch.php';
+require_once dirname(__DIR__) . '/support/Scratch.php';
 
 /*
  * Runs the shipped node/pfs-read.sh against a fixture tree, with only its
