@@ -19,7 +19,7 @@
 
 use Somethingwithproof\Pfs\Tests\Scratch;
 
-require_once dirname(__DIR__) . '/Support/Scratch.php';
+require_once dirname(__DIR__) . '/support/Scratch.php';
 
 // Run the shipped command from outside Cacti. Only the Cacti bootstrap and
 // the two responses at its transport boundary are supplied by the fixture.

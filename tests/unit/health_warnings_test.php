@@ -31,7 +31,7 @@ use Somethingwithproof\Pfs\ReadError;
 use Somethingwithproof\Pfs\Settings;
 use Somethingwithproof\Pfs\Tests\Scratch;
 
-require_once dirname(__DIR__) . '/Support/Scratch.php';
+require_once dirname(__DIR__) . '/support/Scratch.php';
 
 beforeEach(function () {
 	$this->scratch = new Scratch();

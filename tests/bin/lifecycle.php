@@ -20,7 +20,7 @@
 /*
  * Drive the plugin lifecycle through Cacti's own plugin API in a fresh PHP
  * process, the way plugins.php and cli/plugin_manage.php do, and print the
- * resulting state as JSON. Used by tests/Integration. Disposable databases
+ * resulting state as JSON. Used by tests/integration. Disposable databases
  * only.
  *
  *   php plugins/pfs/tests/bin/lifecycle.php <action> [argument]

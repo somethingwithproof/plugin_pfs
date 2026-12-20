@@ -24,7 +24,7 @@ namespace Somethingwithproof\Pfs;
  *
  * Only fromRow() constructors call these. Cacti stores most values as strings
  * and NULL, '' and malformed text all appear in real rows, so each rule names
- * what it does with them. tests/Unit/RowTest.php pins these choices; changing
+ * what it does with them. tests/unit/row_test.php pins these choices; changing
  * one changes comparisons everywhere a value object is built.
  */
 final class Row {
