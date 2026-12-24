@@ -59,6 +59,7 @@ emit_bounded() {
 	sec_name=$1
 	sec_rc=$2
 	sec_data=$3
+	cut=${4:-0}
 
 	if [ "$limit_hit" -ne 0 ]; then
 		return 0
@@ -70,7 +71,6 @@ emit_bounded() {
 		return 0
 	fi
 
-	cut=0
 	if [ "${#sec_data}" -gt "$MAX_SECTION" ]; then
 		sec_data=$(printf '%s' "$sec_data" | head -c "$MAX_SECTION"; printf x)
 		sec_data=${sec_data%x}
@@ -214,7 +214,9 @@ if [ "$COLLECT_MMDF" = "1" ] && [ -x "$MMDF_BIN" ]; then
 		# filesystems share this one: report the failure beside it.
 		case $body in
 			*'!! read-failed'*)
-				emit_bounded mmdf "$rc" "$(printf '%s\n' "$body" | grep -v '^!! read-failed$')"
+				# Without the marker a body that was cut fits the limit.
+				[ "${#body}" -gt "$MAX_SECTION" ] && was_cut=1 || was_cut=0
+				emit_bounded mmdf "$rc" "$(printf '%s\n' "$body" | grep -v '^!! read-failed$')" "$was_cut"
 				emit_bounded mmdf_status 1 ''
 				;;
 			*) emit_bounded mmdf "$rc" "$body" ;;
