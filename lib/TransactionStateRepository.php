@@ -20,15 +20,40 @@
 namespace Somethingwithproof\Pfs;
 
 /**
- * Whether a connection is inside a transaction. InnoDB ends one on a
- * deadlock, and Cacti may then repeat the failed statement outside it, so
- * the repositories ask between statements.
+ * One transaction that knows whether it is still the one it began. InnoDB
+ * ends a transaction on a deadlock, and Cacti may then repeat the failed
+ * statement, which stores it on its own or, on MariaDB 10.6, opens a second
+ * transaction with only the later statements. A savepoint set at the start
+ * exists only in the first one.
  */
 final class TransactionStateRepository {
+	/** Savepoint name, which lives as long as the transaction. */
+	private const SAVEPOINT = 'plugin_pfs_tx';
+
 	/**
-	 * MariaDB answers from @@in_transaction, which MySQL does not have. There
-	 * a savepoint tells: outside a transaction it is gone as soon as it is
-	 * set, so releasing it succeeds only inside one.
+	 * Begin.
+	 *
+	 * @param \PDO|false $connection false for Cacti's default connection
+	 *
+	 * @return bool
+	 */
+	public static function begin(\PDO|false $connection): bool {
+		if (!db_begin_transaction($connection)) {
+			return false;
+		}
+
+		if (db_execute_prepared('SAVEPOINT ' . self::SAVEPOINT, [], false, $connection) !== false) {
+			return true;
+		}
+
+		self::rollback($connection);
+
+		return false;
+	}
+
+	/**
+	 * Whether the transaction from begin() is still open. Read the insert id
+	 * and the affected rows of the last statement before asking.
 	 *
 	 * @phpstan-impure
 	 *
@@ -36,30 +61,78 @@ final class TransactionStateRepository {
 	 *
 	 * @return bool
 	 */
-	public static function active(\PDO|false $connection): bool {
-		// Not logged: MySQL refuses the first statement every time, and the
-		// last one fails whenever no transaction is open.
-		$state = db_fetch_cell_prepared('SELECT @@in_transaction', [], '', false, $connection);
+	public static function held(\PDO|false $connection): bool {
+		return db_execute_prepared('RELEASE SAVEPOINT ' . self::SAVEPOINT, [], false, $connection) !== false
+			&& db_execute_prepared('SAVEPOINT ' . self::SAVEPOINT, [], false, $connection) !== false;
+	}
 
-		if (is_numeric($state)) {
-			return (int) $state === 1;
+	/**
+	 * Run one statement of the transaction. Cacti's own logging also turns on
+	 * its retry after a deadlock, so it is off and the error is logged here.
+	 *
+	 * @param string                      $sql
+	 * @param array<int, mixed>           $params
+	 * @param \PDO|false                  $connection false for Cacti's default connection
+	 *
+	 * @return bool
+	 */
+	public static function write(string $sql, array $params, \PDO|false $connection): bool {
+		if (db_execute_prepared($sql, $params, false, $connection) !== false) {
+			return true;
 		}
 
-		return db_execute_prepared('SAVEPOINT plugin_pfs_state', [], false, $connection)
-			&& db_execute_prepared('RELEASE SAVEPOINT plugin_pfs_state', [], false, $connection);
+		Log::warning('A write failed and its transaction is rolled back: ' . db_error());
+
+		return false;
+	}
+
+	/**
+	 * Commit the transaction from begin(), or return false. Cacti 1.2.31
+	 * looks at the default connection even when given another one, so another
+	 * one is committed directly.
+	 *
+	 * @param \PDO|false $connection false for Cacti's default connection
+	 *
+	 * @return bool
+	 */
+	public static function commit(\PDO|false $connection): bool {
+		if (!self::held($connection)) {
+			return false;
+		}
+
+		try {
+			return ($connection === false ? db_commit_transaction() : $connection->commit()) === true;
+		} catch (\PDOException) {
+			return false;
+		}
 	}
 
 	/**
 	 * End whatever transaction is open. Sent even when none seems to be:
 	 * after a deadlock MariaDB 10.6 reports none, yet holds the next writes
 	 * in one and drops them when the connection closes. It does nothing when
-	 * none is open, where PDO's own rollback would throw.
+	 * none is open, where PDO's own rollback would throw. It fails on a lost
+	 * connection, which is then replaced.
 	 *
 	 * @param \PDO|false $connection false for Cacti's default connection
 	 *
 	 * @return bool
 	 */
 	public static function rollback(\PDO|false $connection): bool {
-		return db_execute_prepared('ROLLBACK', [], false, $connection) !== false;
+		if (db_execute_prepared('ROLLBACK', [], false, $connection) !== false) {
+			return true;
+		}
+
+		try {
+			if (db_rollback_transaction($connection)) {
+				return true;
+			}
+		} catch (\PDOException) {
+			// PDO has lost the connection or knows of no transaction.
+		}
+
+		// The server rolled back when the connection was lost. Cacti 1.2.31
+		// would lose the next statement as well before it connects again.
+		return $connection === false && db_check_reconnect();
 	}
 }
