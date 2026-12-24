@@ -466,12 +466,16 @@ it('runs Reader end-to-end with fixtures, shards, failures, missing sources, and
 		$cache = new CacheRepository(false);
 		expect($cache->upsertObservationsBatch([]))->toBe(0);
 
-		$GLOBALS['__pfs_in_tx'] = [0, 1];
+		$GLOBALS['__pfs_db_exec'] = [];
+		$GLOBALS['__pfs_in_tx']   = [0, 1];
 		$fs = new Filesystem(1, 'scratch', 'lustre', 1, 300, AdminState::Enabled, 10);
 		$up = new TargetUpdate(TargetId::parse('scratch-OST0000'), null, Presence::Present, 1, new TargetReport(TargetId::parse('scratch-OST0000'), ['kbytes_total' => 1024.0], null, Condition::InService, ''));
 		$ob = new Observation(0, 'kbytes_total', 1024.0, 1800000000, 1800000000, 1, 300, Continuity::Continuous);
 		$ok = $cache->apply(1, 'holder-1', 1800000000, $fs, [['update' => $up, 'observations' => [$ob]]], [new NodeHealth(1, 1800000000, 1800000000, 0.1, 100, Collection::Completed)], null);
-		expect($ok)->toBeFalse();
+		$sql = array_column($GLOBALS['__pfs_db_exec'], 'sql');
+		expect($ok)->toBeFalse()
+			->and(end($sql))->toBe('ROLLBACK')
+			->and($sql)->not->toContain('COMMIT');
 	} finally {
 		pfs_reset_unit_globals();
 	}

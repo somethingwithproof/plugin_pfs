@@ -102,7 +102,7 @@ final class CacheRepository {
 
 		return BatchUpserter::execute(
 			$batches,
-			fn (string $sql, array $params): bool => (bool) db_execute_prepared($sql, $params, true, $this->connection),
+			fn (string $sql, array $params): bool => TransactionStateRepository::write($sql, $params, $this->connection),
 		);
 	}
 
@@ -122,11 +122,11 @@ final class CacheRepository {
 	 * @return bool
 	 */
 	public function apply(int $pollerId, string $holder, int $now, Filesystem $filesystem, array $writes, array $health, ?Summary $summary = null, array $dropped = []): bool {
-		if (!db_begin_transaction($this->connection)) {
+		if (!TransactionStateRepository::begin($this->connection)) {
 			return false;
 		}
 
-		$ok         = (int) db_fetch_cell_prepared('SELECT COUNT(*) FROM plugin_pfs_reader WHERE poller_id = ? AND holder = ? AND expires_at >= ? FOR UPDATE', [$pollerId, $holder, $now], '', true, $this->connection) === 1;
+		$ok         = (int) db_fetch_cell_prepared('SELECT COUNT(*) FROM plugin_pfs_reader WHERE poller_id = ? AND holder = ? AND expires_at >= ? FOR UPDATE', [$pollerId, $holder, $now], '', false, $this->connection) === 1;
 		$obsPending = [];
 
 		foreach (array_chunk($dropped, BatchUpserter::DEFAULT_BATCH_SIZE) as $targets) {
@@ -179,7 +179,7 @@ final class CacheRepository {
 			$ok = $this->summary($filesystem->id, $metric, $value, $summary) && $this->inTransaction();
 		}
 
-		if ($ok && db_commit_transaction($this->connection)) {
+		if ($ok && TransactionStateRepository::commit($this->connection)) {
 			return true;
 		}
 
@@ -202,9 +202,9 @@ final class CacheRepository {
 		$only = "t.id IN ($in) AND t.review = ? AND (t.presence = ? OR (t.presence = ? AND NOT EXISTS (SELECT 1 FROM plugin_pfs_node n INNER JOIN plugin_pfs_filesystem f ON f.id = n.filesystem_id AND f.poller_id = n.poller_id WHERE n.id = t.source_node_id AND n.filesystem_id = t.filesystem_id AND n.admin_state = ?)))";
 		$args = array_merge($ids, [Review::Proposed->value, Presence::Missing->value, Presence::Present->value, AdminState::Enabled->value]);
 
-		return (int) db_fetch_cell_prepared("SELECT COUNT(*) FROM plugin_pfs_target t WHERE $only FOR UPDATE", $args, '', true, $this->connection) === count($ids)
-			&& db_execute_prepared("DELETE FROM plugin_pfs_observation WHERE target_id IN ($in)", $ids, true, $this->connection)
-			&& db_execute_prepared("DELETE FROM plugin_pfs_target WHERE id IN ($in)", $ids, true, $this->connection);
+		return (int) db_fetch_cell_prepared("SELECT COUNT(*) FROM plugin_pfs_target t WHERE $only FOR UPDATE", $args, '', false, $this->connection) === count($ids)
+			&& TransactionStateRepository::write("DELETE FROM plugin_pfs_observation WHERE target_id IN ($in)", $ids, $this->connection)
+			&& TransactionStateRepository::write("DELETE FROM plugin_pfs_target WHERE id IN ($in)", $ids, $this->connection);
 	}
 
 	/**
@@ -222,14 +222,14 @@ final class CacheRepository {
 		$report   = $update->report;
 		$lastSeen = $present ? $now : ($update->existing->lastSeen ?? 0);
 
-		$ok = db_execute_prepared('INSERT INTO plugin_pfs_target (filesystem_id, type, target_index, name, review, presence, condition_state, recovery, source_node_id, first_seen, last_seen)
+		$ok = TransactionStateRepository::write('INSERT INTO plugin_pfs_target (filesystem_id, type, target_index, name, review, presence, condition_state, recovery, source_node_id, first_seen, last_seen)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id), presence = VALUES(presence), condition_state = VALUES(condition_state), recovery = VALUES(recovery),
 				source_node_id = IF(VALUES(source_node_id) > 0, VALUES(source_node_id), source_node_id), last_seen = GREATEST(last_seen, VALUES(last_seen))', [
 			$filesystem->id, $update->id->type->value, $update->id->index, $update->id->name(), Review::Proposed->value, $update->presence->value,
 			($report->condition ?? ($update->presence === Presence::Missing ? ($update->existing->condition ?? Condition::Unknown) : Condition::Unknown))->value,
 			$report->recovery ?? '', $present ? $update->sourceNodeId : 0, $present ? $now : 0, $lastSeen,
-		], true, $this->connection);
+		], $this->connection);
 
 		return $ok ? (int) db_fetch_insert_id($this->connection) : 0;
 	}
@@ -258,11 +258,11 @@ final class CacheRepository {
 			$observedAt = $summary->counterObservedAt($metric);
 		}
 
-		return db_execute_prepared('INSERT INTO plugin_pfs_summary (filesystem_id, metric, value, value_kib, members, observed_at, computed_at)
+		return TransactionStateRepository::write('INSERT INTO plugin_pfs_summary (filesystem_id, metric, value, value_kib, members, observed_at, computed_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?)
 			ON DUPLICATE KEY UPDATE value = VALUES(value), value_kib = VALUES(value_kib), members = VALUES(members), observed_at = VALUES(observed_at), computed_at = VALUES(computed_at)', [
 			$filesystemId, $metric, $value, $valKib, $summary->members[$metric] ?? '', $observedAt, $summary->computedAt,
-		], true, $this->connection);
+		], $this->connection);
 	}
 
 	/**
@@ -273,23 +273,21 @@ final class CacheRepository {
 	 * @return bool
 	 */
 	private function health(NodeHealth $h): bool {
-		return db_execute_prepared('INSERT INTO plugin_pfs_node_health (node_id, last_attempt, last_success, duration, bytes, outcome, error, version, unexpected_sections, rejected_names)
+		return TransactionStateRepository::write('INSERT INTO plugin_pfs_node_health (node_id, last_attempt, last_success, duration, bytes, outcome, error, version, unexpected_sections, rejected_names)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON DUPLICATE KEY UPDATE last_attempt = VALUES(last_attempt), last_success = VALUES(last_success), duration = VALUES(duration), bytes = VALUES(bytes), outcome = VALUES(outcome),
 				error = VALUES(error), version = VALUES(version), unexpected_sections = VALUES(unexpected_sections), rejected_names = VALUES(rejected_names)', [
 			$h->nodeId, $h->lastAttempt, $h->lastSuccess, $h->duration, $h->bytes, $h->outcome->value, $h->error->value ?? '', $h->version ?? '', $h->unexpectedSections, $h->rejectedNames,
-		], true, $this->connection);
+		], $this->connection);
 	}
 
 	/**
-	 * InnoDB ends a transaction on a deadlock, and Cacti then retries the
-	 * failed statement outside it, so the transaction is checked after every
-	 * statement and the run's writes for this filesystem are abandoned when
-	 * it has ended.
+	 * The transaction is checked after every statement, and the run's writes
+	 * for this filesystem are abandoned when it has ended.
 	 *
 	 * @return bool
 	 */
 	private function inTransaction(): bool {
-		return TransactionStateRepository::active($this->connection);
+		return TransactionStateRepository::held($this->connection);
 	}
 }

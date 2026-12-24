@@ -19,39 +19,49 @@
 
 use Somethingwithproof\Pfs\TransactionStateRepository;
 
-afterEach(function () {
-	$GLOBALS['__pfs_in_tx']   = [];
+beforeEach(function () {
+	$GLOBALS['__pfs_db_exec'] = [];
 	$GLOBALS['__pfs_db_fail'] = [];
 });
 
-it('believes MariaDB and sends nothing else', function () {
-	$GLOBALS['__pfs_in_tx']   = [1, 0];
-	$GLOBALS['__pfs_db_exec'] = [];
-
-	expect(TransactionStateRepository::active(false))->toBeTrue()
-		->and(TransactionStateRepository::active(false))->toBeFalse()
-		->and($GLOBALS['__pfs_db_exec'])->toBe([]);
+afterEach(function () {
+	$GLOBALS['__pfs_in_tx'] = [];
+	$GLOBALS['__pfs_db_fail'] = [];
 });
 
-it('uses a savepoint on MySQL, which has no @@in_transaction', function (mixed $refused) {
-	$GLOBALS['__pfs_in_tx']   = [$refused, $refused];
-	$GLOBALS['__pfs_db_exec'] = [];
+function pfs_state_sql(): array {
+	return array_column($GLOBALS['__pfs_db_exec'], 'sql');
+}
 
-	expect(TransactionStateRepository::active(false))->toBeTrue()
-		->and(array_column($GLOBALS['__pfs_db_exec'], 'sql'))
-		->toBe(['SAVEPOINT plugin_pfs_state', 'RELEASE SAVEPOINT plugin_pfs_state']);
+it('commits only the transaction it began', function () {
+	expect(TransactionStateRepository::begin(false))->toBeTrue()
+		->and(TransactionStateRepository::held(false))->toBeTrue()
+		->and(TransactionStateRepository::commit(false))->toBeTrue()
+		->and(pfs_state_sql())->toBe(['BEGIN', 'COMMIT']);
 
-	// Outside a transaction the savepoint is already gone.
-	$GLOBALS['__pfs_db_fail'] = ['RELEASE SAVEPOINT'];
-	expect(TransactionStateRepository::active(false))->toBeFalse();
-})->with(['null' => [null], 'false' => [false], 'empty' => ['']]);
+	// After a deadlock the savepoint is gone, even when a repeated statement
+	// has opened another transaction.
+	TransactionStateRepository::begin(false);
+	$GLOBALS['__pfs_in_tx'] = [0];
+	expect(TransactionStateRepository::commit(false))->toBeFalse()
+		->and(array_count_values(pfs_state_sql())['COMMIT'])->toBe(1);
+});
 
-it('rolls back without asking whether a transaction is open', function () {
-	// After a deadlock MariaDB 10.6 says none is, and holds the next writes.
-	$GLOBALS['__pfs_in_tx']   = [0];
-	$GLOBALS['__pfs_db_exec'] = [];
+it('runs a write without the retry that Cacti ties to its logging', function () {
+	expect(TransactionStateRepository::write('DELETE FROM t WHERE id = ?', [1], false))->toBeTrue()
+		->and($GLOBALS['__pfs_db_log'])->toBeFalse();
 
+	$GLOBALS['__pfs_db_fail'] = ['DELETE FROM t'];
+	expect(TransactionStateRepository::write('DELETE FROM t WHERE id = ?', [1], false))->toBeFalse()
+		->and(pfs_state_sql())->toHaveCount(2);
+});
+
+it('rolls back in SQL, and through Cacti only when that fails', function () {
+	// Two entries in the second case: the refused statement and Cacti's call.
 	expect(TransactionStateRepository::rollback(false))->toBeTrue()
-		->and(array_column($GLOBALS['__pfs_db_exec'], 'sql'))->toBe(['ROLLBACK'])
-		->and($GLOBALS['__pfs_in_tx'])->toBe([0]);
+		->and(pfs_state_sql())->toBe(['ROLLBACK']);
+
+	$GLOBALS['__pfs_db_fail'] = ['ROLLBACK'];
+	expect(TransactionStateRepository::rollback(false))->toBeTrue()
+		->and(pfs_state_sql())->toBe(['ROLLBACK', 'ROLLBACK', 'ROLLBACK']);
 });
