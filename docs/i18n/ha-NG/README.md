@@ -64,9 +64,9 @@ Abin da ke wajen tsari: kowane aiki na rubutu, sharewa, sake saitawa, ko daidait
 
 | Bangare | Maƙasudi |
 |---|---|
-| Cacti | 1.2.31 ko na baya, babu facin ainihin tsari |
+| Cacti | 1.2.31 ko wadda ta fi ta sabuwa, babu facin ainihin tsari |
 | Rumbun bayanai | MariaDB. MySQL yana buƙatar sigar Cacti da ta fi 1.2.31 sabuwa |
-| PHP | 8.2 ko na baya; `setup.php`, `poller_pfs.php`, da `cli/pfs.php` suna kasancewa masu karantuwa a kan 8.0 don haka yanayin aiki da ba a goyan baya ya sami ƙin yarda maimakon ɓarnatar da ƙirar Cacti |
+| PHP | 8.2 ko wadda ta fi ta sabuwa; `setup.php`, `poller_pfs.php`, da `cli/pfs.php` suna kasancewa masu karantuwa a kan 8.0 don haka yanayin aiki da ba a goyan baya ya sami ƙin yarda maimakon ɓarnatar da ƙirar Cacti |
 | Lustre | An duba lamba da litattafan jagora a 2.17.0; an gwada da fixture |
 | GPFS, BeeGFS | An aiwatar kuma an gwada direbobin karatu-kawai na IBM Storage Scale (GPFS) 5.x `mmpmon`/`mmdf` da BeeGFS 7.4 / 8.x da fixture |
 | Thold, Maint | Thold 1.8.2 da Maint 1.3, ba a canza su ba |
