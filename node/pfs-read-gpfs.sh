@@ -91,10 +91,18 @@ emit_bounded() {
 	total=$((total + ${#sec_data} + ${#sec_name} + 8))
 }
 
+# A pipeline exposes only its last command's exit status, so a failed GPFS
+# command is carried in its output, as in pfs-read-beegfs.sh. Without the
+# marker its answer reads as complete and empty, and known targets turn missing.
+run() {
+	"$@" 2>/dev/null || printf '\n!! read-failed\n'
+}
+
 collect_mmdf() {
 	fs_list=$GPFS_FILESYSTEMS
 	if [ -z "$fs_list" ] && [ -x "$MMLSFS_BIN" ]; then
-		fs_list=$("$MMLSFS_BIN" all -Y 2>/dev/null | awk -F: '
+		fs_list=$(run "$MMLSFS_BIN" all -Y | awk -F: '
+			$0 == "!! read-failed" { print "!mmlsfs"; next }
 			$1 == "mmlsfs" && $3 != "HEADER" && $7 != "" {
 				fs = $7
 				sub(/^\/dev\//, "", fs)
@@ -104,9 +112,14 @@ collect_mmdf() {
 	fi
 
 	for fs in $fs_list; do
+		if [ "$fs" = '!mmlsfs' ]; then
+			printf '!! read-failed\n'
+			continue
+		fi
 		valid_fs "$fs" || continue
-		"$MMDF_BIN" "$fs" -Y 2>/dev/null | awk -F: -v fs="$fs" '
+		run "$MMDF_BIN" "$fs" -Y | awk -F: -v fs="$fs" '
 			BEGIN { ost_idx = 0; mdt_idx = 0; files_total = ""; files_free = "" }
+			$0 == "!! read-failed" { print; next }
 			$0 ~ /^pool / { print $0; next }
 			$1 == "mmdf" && $2 == "inode" && $3 == "HEADER" {
 				for (i = 1; i <= NF; i++) ino_col[$i] = i
@@ -164,7 +177,7 @@ fi
 
 if [ -x "$MMPMON_BIN" ]; then
 	raw=$(
-		printf 'fs_io_s\n' | "$MMPMON_BIN" -p -s 2>/dev/null | head -c "$((MAX_SECTION + 1))"
+		printf 'fs_io_s\n' | run "$MMPMON_BIN" -p -s | head -c "$((MAX_SECTION + 1))"
 		printf 'x%s' "$?"
 	)
 	rc=${raw##*x}
@@ -174,7 +187,7 @@ if [ -x "$MMPMON_BIN" ]; then
 	fi
 
 	raw=$(
-		printf 'io_s\n' | "$MMPMON_BIN" -p -s 2>/dev/null | head -c "$((MAX_SECTION + 1))"
+		printf 'io_s\n' | run "$MMPMON_BIN" -p -s | head -c "$((MAX_SECTION + 1))"
 		printf 'x%s' "$?"
 	)
 	rc=${raw##*x}

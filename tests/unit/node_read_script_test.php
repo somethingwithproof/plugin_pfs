@@ -163,6 +163,23 @@ it('runs the GPFS node wrapper against mock read-only binaries and parses with G
 		->and($report->nodeIo->forFilesystem('gpfs01')['read_bytes'])->toBe(4096.0)
 		->and($report->nodeIo->nodeTotals['read_bytes'])->toBe(8192.0);
 
+	// A failed command is a partial answer, never an empty complete one:
+	// a complete answer without a known target marks it missing.
+	$s->file('bin/broken', "#!/bin/sh\nexit 1\n", 0755);
+
+	foreach (['MMDF_BIN' => $mmdf, 'MMPMON_BIN' => $mmpmon] as $name => $path) {
+		$broken = $s->file('pfs-read-gpfs-broken.sh', str_replace("$name=$path", $name . '=' . dirname($path) . '/broken', $mod), 0700);
+		$failed = (new GpfsBackend())->parse(pfs_run_script($broken)->stdout);
+		expect($failed->usable())->toBeTrue()
+			->and($failed->partial)->toBeTrue("a failed $name is reported as partial")
+			->and(count($failed->targets))->toBe($name === 'MMDF_BIN' ? 0 : 2);
+	}
+
+	$listing = (string) preg_replace(['/^MMLSFS_BIN=.*$/m', '/^GPFS_FILESYSTEMS=.*$/m'], ['MMLSFS_BIN=' . dirname($mmdf) . '/broken', 'GPFS_FILESYSTEMS=""'], $mod);
+	$failed  = (new GpfsBackend())->parse(pfs_run_script($s->file('pfs-read-gpfs-list.sh', $listing, 0700))->stdout);
+	expect($report->partial)->toBeFalse()
+		->and($failed->partial)->toBeTrue('a failed filesystem listing is reported as partial');
+
 	// Refuses arguments and ignores SSH_ORIGINAL_COMMAND.
 	expect(pfs_run_script($wrapper, ['reset'])->exitCode)->toBe(64)
 		->and(pfs_run_script($wrapper, [], ['PATH' => '/usr/bin:/bin', 'SSH_ORIGINAL_COMMAND' => 'id'])->stdout)->toStartWith("#pfs-gpfs 1\n")
