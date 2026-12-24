@@ -47,6 +47,7 @@ use Somethingwithproof\Pfs\FixedClock;
 use Somethingwithproof\Pfs\FixtureNodeSource;
 use Somethingwithproof\Pfs\GpfsBackend;
 use Somethingwithproof\Pfs\InventoryReconciler;
+use Somethingwithproof\Pfs\NodeSource;
 use Somethingwithproof\Pfs\NodeSources;
 
 $failures = 0;
@@ -71,8 +72,24 @@ function limit_node($fsId, $name) {
 	return (int) db_fetch_insert_id();
 }
 
+/** Answers as its inner source does, then no node serves any filesystem. */
+final class LimitVanishing implements NodeSource {
+	private $inner;
+
+	public function __construct($inner) {
+		$this->inner = $inner;
+	}
+
+	public function readAll(array $nodes, int $concurrency, float $deadline): array {
+		$reads = $this->inner->readAll($nodes, $concurrency, $deadline);
+		db_execute("UPDATE plugin_pfs_node SET admin_state = 'disabled'");
+
+		return $reads;
+	}
+}
+
 /** Read now: node id => [first index, count]; every other node fails. */
-function limit_read(array $answers) {
+function limit_read(array $answers, $vanish = false) {
 	global $now;
 
 	$source  = new FixtureNodeSource(array());
@@ -89,7 +106,7 @@ function limit_read(array $answers) {
 		$source->answer($node, implode("\n", $out) . "\n");
 	}
 
-	$sources->register(AccessMethod::Ssh, $source);
+	$sources->register(AccessMethod::Ssh, $vanish ? new LimitVanishing($source) : $source);
 	$now += 600;
 	pfs_reader_with(1, $sources, new FixedClock($now))->run(1, 240, 4, 30);
 }
@@ -120,6 +137,17 @@ db_execute_prepared("UPDATE plugin_pfs_target SET review = 'accepted' WHERE file
 limit_read(array($good => array(20000, 10)));
 $error = (string) db_fetch_cell_prepared('SELECT error FROM plugin_pfs_node_health WHERE node_id = ?', array($good));
 limit_expect(limit_count($fs, $good) === 0 && limit_count($fs, $first) === $half && $error === 'target_limit', 'nodes that serve the filesystem but fail to answer lose no target');
+
+// Cacti's full sync empties a remote collector's node table for a moment.
+$enabled = array_column(db_fetch_assoc("SELECT id FROM plugin_pfs_node WHERE admin_state = 'enabled'"), 'id');
+limit_read(array($good => array(20000, 10)), true);
+$left = (int) db_fetch_cell("SELECT COUNT(*) FROM plugin_pfs_node WHERE admin_state = 'enabled'");
+
+foreach ($enabled as $id) {
+	db_execute_prepared("UPDATE plugin_pfs_node SET admin_state = 'enabled' WHERE id = ?", array($id));
+}
+
+limit_expect($left === 0 && limit_count($fs, $good) === 0 && limit_count($fs) === $max, 'a node list that lacks a node just read frees nothing');
 
 $cases = array(
 	'moved to another filesystem' => array('UPDATE plugin_pfs_node SET filesystem_id = ? WHERE id = ?', array($other, $first), 'UPDATE plugin_pfs_node SET filesystem_id = ? WHERE id = ?', array($fs, $first)),
