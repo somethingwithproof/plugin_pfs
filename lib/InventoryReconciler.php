@@ -37,10 +37,12 @@ namespace Somethingwithproof\Pfs;
  *  5. Not reported, while its last source failed or was not read: unchanged,
  *     so its age shows the outage. A conflict ends as missing only when
  *     every node read this run answered without it.
- *  6. A filesystem holds at most MAX_TARGETS, stored ones included. When a
- *     node's new targets do not fit, none of them is stored and its answer
- *     counts as partial; the targets already known still update. Targets are
- *     never deleted, so without a limit one node could fill the inventory.
+ *  6. A filesystem holds at most MAX_TARGETS, stored ones included. In a full
+ *     one, new targets take the place of targets that are missing and that
+ *     nobody reviewed, the longest unseen first, so names a faulty node once
+ *     printed do not hold the space forever. When a node's new targets still
+ *     do not fit, none of them is stored and its health shows a partial
+ *     read; rules 2 to 5 still apply to the targets already known.
  *
  * It decides only; the cache writer applies the plan.
  */
@@ -57,6 +59,8 @@ final class InventoryReconciler {
 		$foreign   = [];
 		$refused   = [];
 		$total     = count($existing);
+		$dropped   = [];
+		$spare     = null;
 
 		foreach ($reads as $nodeId => $report) {
 			$known = [];
@@ -72,9 +76,19 @@ final class InventoryReconciler {
 				}
 			}
 
-			if ($new !== [] && $total + count($new) > self::MAX_TARGETS) {
-				$refused[$nodeId] = count($new);
-				$new              = [];
+			$over = $total + count($new) - self::MAX_TARGETS;
+
+			if ($new !== [] && $over > 0) {
+				$spare ??= self::spare($reads, $existing);
+
+				if ($over > count($spare)) {
+					$refused[$nodeId] = count($new);
+					$new              = [];
+				} else {
+					$dropped += array_slice($spare, 0, $over);
+					$spare    = array_slice($spare, $over);
+					$total   -= $over;
+				}
 			}
 
 			$total += count($new);
@@ -98,7 +112,9 @@ final class InventoryReconciler {
 			$updates[$name] = new TargetUpdate($first->id, $existing[$name] ?? null, Presence::Present, (int) array_key_first($byNode), $first);
 		}
 
-		$completeReads = array_filter($reads, static fn (?NodeReport $report, int $nodeId): bool => $report !== null && $report->complete && !$report->partial && !isset($refused[$nodeId]), ARRAY_FILTER_USE_BOTH);
+		// A read whose new targets were refused was still answered in full, so
+		// the known targets it leaves out are missing.
+		$completeReads = array_filter($reads, static fn (?NodeReport $report): bool => $report !== null && $report->complete && !$report->partial);
 		$allNodesAnswered = $reads !== [] && count($completeReads) === count($reads);
 
 		foreach ($existing as $name => $target) {
@@ -122,6 +138,27 @@ final class InventoryReconciler {
 
 		ksort($updates);
 
-		return new InventoryPlan($updates, $foreign, $refused);
+		return new InventoryPlan($updates, $foreign, $refused, $dropped);
+	}
+
+	/**
+	 * Stored targets a full filesystem may give up: missing, never reviewed,
+	 * and not reported in this run.
+	 *
+	 * @param array<int, ?NodeReport> $reads
+	 * @param array<string, Target>   $existing
+	 *
+	 * @return array<string, Target> longest unseen first
+	 */
+	private static function spare(array $reads, array $existing): array {
+		$spare = array_filter($existing, static fn (Target $t): bool => $t->presence === Presence::Missing && $t->review === Review::Proposed);
+
+		foreach ($reads as $report) {
+			$spare = array_diff_key($spare, $report->targets ?? []);
+		}
+
+		uasort($spare, static fn (Target $a, Target $b): int => $a->lastSeen <=> $b->lastSeen);
+
+		return $spare;
 	}
 }

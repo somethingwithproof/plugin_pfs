@@ -148,14 +148,69 @@ describe('inventory', function () {
 		$flood    = pfs_report(array_merge(['scratch-OST0000'], $many(100, InventoryReconciler::MAX_TARGETS - 2)));
 		$plan     = InventoryReconciler::reconcile(pfs_fs(), [3 => $flood, 4 => pfs_report(['scratch-OST0001', 'scratch-OST0003'])], $existing);
 
-		// Node 3's known target updates; OST0002 is not marked missing, since
-		// the refused answer counts as partial. Node 4 can still add a target.
+		// Node 3's known target updates; OST0002, which its full answer left
+		// out, is missing. Node 4 can still add a target.
 		expect($plan->refused)->toBe([3 => InventoryReconciler::MAX_TARGETS - 2])
-			->and(array_keys($plan->updates))->toBe(['scratch-OST0000', 'scratch-OST0001', 'scratch-OST0003']);
+			->and(array_keys($plan->updates))->toBe(['scratch-OST0000', 'scratch-OST0001', 'scratch-OST0002', 'scratch-OST0003'])
+			->and($plan->updates['scratch-OST0002']->presence)->toBe(Presence::Missing);
 
 		$fits = InventoryReconciler::reconcile(pfs_fs(), [3 => pfs_report(array_merge(array_keys($existing), $many(100, InventoryReconciler::MAX_TARGETS - 3)))], $existing);
 		expect($fits->refused)->toBe([])
 			->and(count($fits->updates))->toBe(InventoryReconciler::MAX_TARGETS);
+	});
+
+	it('gives the place of missing targets nobody reviewed to new ones when full, the longest unseen first', function () {
+		$make = static fn (int $i, Presence $presence, int $seen, Review $review): Target => new Target($i + 1, 1, TargetId::parse(sprintf('scratch-OST%04x', $i)) ?? throw new LogicException(), $review, $presence, Condition::InService, null, 3, 100, $seen);
+		$full = [];
+
+		for ($i = 0; $i < InventoryReconciler::MAX_TARGETS; $i++) {
+			$target                = $make($i, Presence::Present, 900, Review::Proposed);
+			$full[$target->name()] = $target;
+		}
+
+		$full['scratch-OST0005'] = $make(5, Presence::Missing, 300, Review::Proposed);
+		$full['scratch-OST0006'] = $make(6, Presence::Missing, 200, Review::Proposed);
+		$full['scratch-OST0007'] = $make(7, Presence::Missing, 100, Review::Accepted);
+		$full['scratch-OST0008'] = $make(8, Presence::Missing, 100, Review::Proposed);
+
+		// OST0008 is reported again, so it stays; OST0007 was accepted.
+		$one = InventoryReconciler::reconcile(pfs_fs(), [4 => pfs_report(['scratch-OST0008', 'scratch-MDT0000'])], $full);
+		expect(array_keys($one->dropped))->toBe(['scratch-OST0006'])
+			->and($one->refused)->toBe([])
+			->and(array_keys($one->updates))->toBe(['scratch-MDT0000', 'scratch-OST0008']);
+
+		$three = InventoryReconciler::reconcile(pfs_fs(), [4 => pfs_report(['scratch-OST0008', 'scratch-MDT0000', 'scratch-MDT0001', 'scratch-MDT0002'])], $full);
+		expect($three->dropped)->toBe([])
+			->and($three->refused)->toBe([4 => 3]);
+
+		// Below the limit nothing is ever removed.
+		unset($full['scratch-OST0009']);
+		expect(InventoryReconciler::reconcile(pfs_fs(), [4 => pfs_report(['scratch-MDT0000'])], $full)->dropped)->toBe([]);
+	});
+
+	it('recovers a full filesystem in two reads once the node reports its real targets again', function () {
+		$new  = static fn (string $name, Presence $presence): Target => new Target(7, 1, TargetId::parse($name) ?? throw new LogicException($name), Review::Proposed, $presence, Condition::InService, null, 3, 100, 200);
+		$full = [];
+
+		for ($i = 0; $i < InventoryReconciler::MAX_TARGETS; $i++) {
+			$name        = sprintf('scratch-OST%04x', $i);
+			$full[$name] = $new($name, Presence::Present);
+		}
+
+		$reads = [3 => pfs_report(['scratch-MDT0000', 'scratch-MDT0001'])];
+		$first = InventoryReconciler::reconcile(pfs_fs(), $reads, $full);
+		expect($first->refused)->toBe([3 => 2])
+			->and($first->dropped)->toBe([])
+			->and(count($first->updates))->toBe(InventoryReconciler::MAX_TARGETS);
+
+		foreach ($first->updates as $name => $update) {
+			$full[$name] = $new($name, $update->presence);
+		}
+
+		$second = InventoryReconciler::reconcile(pfs_fs(), $reads, $full);
+		expect($second->refused)->toBe([])
+			->and(count($second->dropped))->toBe(2)
+			->and(array_keys($second->updates))->toBe(['scratch-MDT0000', 'scratch-MDT0001']);
 	});
 
 	it('counts new targets of every node in a run and stored targets that are missing', function () {
@@ -165,7 +220,8 @@ describe('inventory', function () {
 		expect($plan->refused)->toBe([5 => 1])
 			->and(count($plan->updates))->toBe(InventoryReconciler::MAX_TARGETS);
 
-		// Other names on each read cannot grow the inventory past the limit.
+		// Other names on each read cannot grow the inventory past the limit,
+		// and an accepted target never gives up its place.
 		$stored = [];
 		foreach ($names(0, InventoryReconciler::MAX_TARGETS) as $name) {
 			$stored[$name] = pfs_target($name, 3, Presence::Missing);

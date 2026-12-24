@@ -117,16 +117,21 @@ final class CacheRepository {
 	 * @param list<array{update: TargetUpdate, observations: list<Observation>}> $writes
 	 * @param list<NodeHealth>                                                   $health
 	 * @param ?Summary                                                           $summary
+	 * @param list<Target>                                                       $dropped targets removed to make room for new ones
 	 *
 	 * @return bool
 	 */
-	public function apply(int $pollerId, string $holder, int $now, Filesystem $filesystem, array $writes, array $health, ?Summary $summary = null): bool {
+	public function apply(int $pollerId, string $holder, int $now, Filesystem $filesystem, array $writes, array $health, ?Summary $summary = null, array $dropped = []): bool {
 		if (!db_begin_transaction($this->connection)) {
 			return false;
 		}
 
 		$ok         = (int) db_fetch_cell_prepared('SELECT COUNT(*) FROM plugin_pfs_reader WHERE poller_id = ? AND holder = ? AND expires_at >= ? FOR UPDATE', [$pollerId, $holder, $now], '', true, $this->connection) === 1;
 		$obsPending = [];
+
+		foreach (array_chunk($dropped, BatchUpserter::DEFAULT_BATCH_SIZE) as $targets) {
+			$ok = $ok && $this->drop($targets) && $this->inTransaction();
+		}
 
 		foreach ($writes as $write) {
 			if (!$ok) {
@@ -183,6 +188,22 @@ final class CacheRepository {
 		}
 
 		return false;
+	}
+
+	/**
+	 * Remove targets and their observations. The conditions are checked again
+	 * here, since an administrator may have reviewed a target meanwhile.
+	 *
+	 * @param list<Target> $targets
+	 */
+	private function drop(array $targets): bool {
+		$ids  = array_map(static fn (Target $t): int => $t->id, $targets);
+		$in   = implode(', ', array_fill(0, count($ids), '?'));
+		$only = "t.id IN ($in) AND t.review = ? AND t.presence = ?";
+		$args = array_merge($ids, [Review::Proposed->value, Presence::Missing->value]);
+
+		return db_execute_prepared("DELETE o FROM plugin_pfs_observation o INNER JOIN plugin_pfs_target t ON t.id = o.target_id WHERE $only", $args, true, $this->connection)
+			&& db_execute_prepared("DELETE t FROM plugin_pfs_target t WHERE $only", $args, true, $this->connection);
 	}
 
 	/**

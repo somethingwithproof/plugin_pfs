@@ -273,6 +273,10 @@ final class Reader {
 			$writes[] = ['update' => $update, 'observations' => $this->observationsFor($update, $specs[$update->id->type->value] ?? [], $previous, $filesystem, $now)];
 		}
 
+		if ($plan->dropped !== []) {
+			Log::warning(sprintf('Filesystem %d is full: %d missing targets nobody reviewed are removed for new ones', $filesystem->id, count($plan->dropped)));
+		}
+
 		foreach ($records as $i => $record) {
 			$refused = $plan->refused[$record->nodeId] ?? 0;
 
@@ -297,9 +301,9 @@ final class Reader {
 			Log::warning(sprintf('Filesystem %d: %d target names from node output were rejected', $filesystem->id, $rejected));
 		}
 
-		$summary = SummaryCalculator::calculate(self::summaryTargets($existing, $plan->updates, $previous, $writes), $this->summaries->find($filesystem->id), $filesystem->interval, $now);
+		$summary = SummaryCalculator::calculate(self::summaryTargets(array_diff_key($existing, $plan->dropped), $plan->updates, $previous, $writes), $this->summaries->find($filesystem->id), $filesystem->interval, $now);
 
-		if (!$this->cache->apply($pollerId, $this->holder, $now, $filesystem, $writes, $records, $summary)) {
+		if (!$this->cache->apply($pollerId, $this->holder, $now, $filesystem, $writes, $records, $summary, array_values($plan->dropped))) {
 			Log::warning(sprintf('Filesystem %d: results discarded because the reader lease was lost', $filesystem->id));
 		}
 	}
