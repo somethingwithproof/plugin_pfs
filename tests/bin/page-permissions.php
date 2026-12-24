@@ -179,6 +179,21 @@ db_execute("DELETE FROM settings WHERE name = 'pfs_ssh_key_file'");
 
 perm_expect((int) db_fetch_cell('SELECT COUNT(*) FROM plugin_pfs_node_health') === 0 && (int) db_fetch_cell('SELECT COUNT(*) FROM plugin_pfs_reader') <= 1, 'no page view read a node');
 
+// The review list shows 200 targets on a page, so a full inventory loads.
+for ($i = 0; $i <= 200; $i++) {
+	db_execute_prepared("INSERT INTO plugin_pfs_target (filesystem_id, type, target_index, name, review, presence) VALUES (?, 'ost', ?, ?, 'proposed', 'present')", array($fs, $i, sprintf('scratch-OST%04x', $i)));
+}
+
+$review = array();
+
+foreach (array(1, 2, 99) as $page) {
+	list(, $body) = perm_http($base . 'pfs_admin.php?page=' . $page, $jar);
+	preg_match_all('/<td>(scratch-OST[0-9a-f]{4})<\/td>/', $body, $m);
+	$review[$page] = array(count($m[1]), (string) reset($m[1]), (string) end($m[1]));
+}
+
+perm_expect($review === array(1 => array(200, 'scratch-OST0000', 'scratch-OST00c7'), 2 => array(1, 'scratch-OST00c8', 'scratch-OST00c8'), 99 => array(1, 'scratch-OST00c8', 'scratch-OST00c8')), 'the review list has pages: ' . json_encode($review));
+
 unlink($jar);
 
 exit($failures > 0 ? 1 : 0);

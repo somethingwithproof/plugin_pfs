@@ -37,12 +37,14 @@ namespace Somethingwithproof\Pfs;
  *  5. Not reported, while its last source failed or was not read: unchanged,
  *     so its age shows the outage. A conflict ends as missing only when
  *     every node read this run answered without it.
- *  6. A filesystem holds at most MAX_TARGETS, stored ones included. In a full
- *     one, new targets take the place of targets that are missing and that
- *     nobody reviewed, the longest unseen first, so names a faulty node once
- *     printed do not hold the space forever. When a node's new targets still
- *     do not fit, none of them is stored and its health shows a partial
- *     read; rules 2 to 5 still apply to the targets already known.
+ *  6. A filesystem holds at most MAX_TARGETS, and one node supplies at most
+ *     MAX_NODE_TARGETS of them, missing ones included, so no node can take
+ *     the space of all others. At a limit, a node's new targets take the
+ *     place of targets that are missing and that nobody reviewed: its own at
+ *     once, those of another node only after SPARE_AFTER seconds unseen, the
+ *     longest unseen first. When new targets still do not fit, none of the
+ *     node's is stored and its health shows a partial read; rules 2 to 5
+ *     still apply to the targets already known.
  *
  * It decides only; the cache writer applies the plan.
  */
@@ -50,17 +52,25 @@ final class InventoryReconciler {
 	/** Targets one filesystem may hold; the design goal is 2,000 (REQ-PERF-001). */
 	public const MAX_TARGETS = 10000;
 
+	/** Targets one node may supply. */
+	public const MAX_NODE_TARGETS = 5000;
+
+	/** Seconds unseen after which another node may take a missing target's place. */
+	public const SPARE_AFTER = 7 * 86400;
+
 	/**
 	 * @param array<int, ?NodeReport> $reads    node id => usable report, or null for a failed read
 	 * @param array<string, Target>   $existing target name => stored target of this filesystem
+	 * @param int                     $now      time of this run
 	 */
-	public static function reconcile(Filesystem $filesystem, array $reads, array $existing): InventoryPlan {
+	public static function reconcile(Filesystem $filesystem, array $reads, array $existing, int $now = 0): InventoryPlan {
 		$reporters = [];
 		$foreign   = [];
 		$refused   = [];
 		$total     = count($existing);
 		$dropped   = [];
 		$spare     = null;
+		$supplied  = null;
 
 		foreach ($reads as $nodeId => $report) {
 			$known = [];
@@ -76,18 +86,24 @@ final class InventoryReconciler {
 				}
 			}
 
-			$over = $total + count($new) - self::MAX_TARGETS;
+			$supplied ??= array_count_values(array_map(static fn (Target $t): int => $t->sourceNodeId, array_values($existing)));
 
-			if ($new !== [] && $over > 0) {
+			$overNode  = ($supplied[$nodeId] ?? 0) + count($new) - self::MAX_NODE_TARGETS;
+			$overTotal = $total + count($new) - self::MAX_TARGETS;
+
+			if ($new !== [] && max($overNode, $overTotal) > 0) {
 				$spare ??= self::spare($reads, $existing);
+				$own     = array_filter($spare, static fn (Target $t): bool => $t->sourceNodeId === $nodeId);
+				$others  = array_filter($spare, static fn (Target $t): bool => $t->sourceNodeId !== $nodeId && $t->lastSeen < $now - self::SPARE_AFTER);
 
-				if ($over > count($spare)) {
+				if ($overNode > count($own) || $overTotal > count($own) + count($others)) {
 					$refused[$nodeId] = count($new);
 					$new              = [];
 				} else {
-					$dropped += array_slice($spare, 0, $over);
-					$spare    = array_slice($spare, $over);
-					$total   -= $over;
+					$gone     = array_slice($own + $others, 0, max($overNode, $overTotal));
+					$dropped += $gone;
+					$spare    = array_diff_key($spare, $gone);
+					$total   -= count($gone);
 				}
 			}
 

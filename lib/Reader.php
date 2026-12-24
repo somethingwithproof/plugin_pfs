@@ -259,7 +259,7 @@ final class Reader {
 		}
 
 		$existing = $this->targets->forFilesystem($filesystem->id);
-		$plan     = InventoryReconciler::reconcile($filesystem, $reports, $existing);
+		$plan     = InventoryReconciler::reconcile($filesystem, $reports, $existing, $now);
 		$previous = $this->observations->forFilesystem($filesystem->id);
 		$specs    = [];
 
@@ -274,7 +274,7 @@ final class Reader {
 		}
 
 		if ($plan->dropped !== []) {
-			Log::warning(sprintf('Filesystem %d is full: %d missing targets nobody reviewed are removed for new ones', $filesystem->id, count($plan->dropped)));
+			Log::warning(sprintf('Filesystem %d: %d missing targets nobody reviewed make room for new ones', $filesystem->id, count($plan->dropped)));
 		}
 
 		foreach ($records as $i => $record) {
@@ -284,7 +284,7 @@ final class Reader {
 				$record      = new NodeHealth($record->nodeId, $record->lastAttempt, $record->lastSuccess, $record->duration, $record->bytes, Collection::Partial, ReadError::TargetLimit, $record->version, $record->unexpectedSections, $record->rejectedNames);
 				$records[$i] = $record;
 
-				Log::warning(sprintf('Node %d: %d new targets refused; filesystem %d may hold %d', $record->nodeId, $refused, $filesystem->id, InventoryReconciler::MAX_TARGETS));
+				Log::warning(sprintf('Node %d: %d new targets refused; filesystem %d may hold %d, and one node may supply %d', $record->nodeId, $refused, $filesystem->id, InventoryReconciler::MAX_TARGETS, InventoryReconciler::MAX_NODE_TARGETS));
 			}
 
 			$foreign = $plan->foreign[$record->nodeId] ?? 0;
