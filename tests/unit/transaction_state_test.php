@@ -45,3 +45,13 @@ it('uses a savepoint on MySQL, which has no @@in_transaction', function (mixed $
 	$GLOBALS['__pfs_db_fail'] = ['RELEASE SAVEPOINT'];
 	expect(TransactionStateRepository::active(false))->toBeFalse();
 })->with(['null' => [null], 'false' => [false], 'empty' => ['']]);
+
+it('rolls back without asking whether a transaction is open', function () {
+	// After a deadlock MariaDB 10.6 says none is, and holds the next writes.
+	$GLOBALS['__pfs_in_tx']   = [0];
+	$GLOBALS['__pfs_db_exec'] = [];
+
+	expect(TransactionStateRepository::rollback(false))->toBeTrue()
+		->and(array_column($GLOBALS['__pfs_db_exec'], 'sql'))->toBe(['ROLLBACK'])
+		->and($GLOBALS['__pfs_in_tx'])->toBe([0]);
+});

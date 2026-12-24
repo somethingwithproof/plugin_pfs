@@ -48,4 +48,18 @@ final class TransactionStateRepository {
 		return db_execute_prepared('SAVEPOINT plugin_pfs_state', [], false, $connection)
 			&& db_execute_prepared('RELEASE SAVEPOINT plugin_pfs_state', [], false, $connection);
 	}
+
+	/**
+	 * End whatever transaction is open. Sent even when none seems to be:
+	 * after a deadlock MariaDB 10.6 reports none, yet holds the next writes
+	 * in one and drops them when the connection closes. It does nothing when
+	 * none is open, where PDO's own rollback would throw.
+	 *
+	 * @param \PDO|false $connection false for Cacti's default connection
+	 *
+	 * @return bool
+	 */
+	public static function rollback(\PDO|false $connection): bool {
+		return db_execute_prepared('ROLLBACK', [], false, $connection) !== false;
+	}
 }
