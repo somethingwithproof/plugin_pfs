@@ -217,19 +217,18 @@ final class Reader {
 	}
 
 	/**
-	 * Ids of every enabled node on any poller, or null when they could not be
-	 * read, so a failed query never makes a node look deleted.
+	 * Ids of the nodes that serve this filesystem, or null when not known. A
+	 * list without a node of this very run is not trusted: Cacti's full sync
+	 * empties a remote collector's node table before it fills it again.
+	 *
+	 * @param list<int> $read ids of the nodes read in this run
 	 *
 	 * @return ?list<int>
 	 */
-	private function activeNodes(): ?array {
-		try {
-			$nodes = $this->nodes->all(true);
-		} catch (\RuntimeException) {
-			return null;
-		}
+	private function servingNodes(int $filesystemId, array $read): ?array {
+		$serving = $this->nodes->serving($filesystemId);
 
-		return array_values(array_map(static fn (Node $n): int => $n->id, array_filter($nodes, static fn (Node $n): bool => $n->enabled())));
+		return $serving === null || array_diff($read, $serving) !== [] ? null : $serving;
 	}
 
 	/**
@@ -275,7 +274,7 @@ final class Reader {
 		}
 
 		$existing = $this->targets->forFilesystem($filesystem->id);
-		$plan     = InventoryReconciler::reconcile($filesystem, $reports, $existing, $now, $this->activeNodes());
+		$plan     = InventoryReconciler::reconcile($filesystem, $reports, $existing, $now, $this->servingNodes($filesystem->id, array_keys($reports)));
 		$previous = $this->observations->forFilesystem($filesystem->id);
 		$specs    = [];
 
@@ -320,7 +319,7 @@ final class Reader {
 		$summary = SummaryCalculator::calculate(self::summaryTargets(array_diff_key($existing, $plan->dropped), $plan->updates, $previous, $writes), $this->summaries->find($filesystem->id), $filesystem->interval, $now);
 
 		if (!$this->cache->apply($pollerId, $this->holder, $now, $filesystem, $writes, $records, $summary, array_values($plan->dropped))) {
-			Log::warning(sprintf('Filesystem %d: results discarded because the reader lease was lost', $filesystem->id));
+			Log::warning(sprintf('Filesystem %d: results discarded because the reader lease was lost or its targets were changed meanwhile', $filesystem->id));
 		}
 	}
 

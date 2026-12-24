@@ -554,6 +554,18 @@ jobs:
           mv log/cacti.log log/flows.log
         fi
 
+    # It logs refused targets and failed reads on purpose, so its log is set
+    # aside before the next check.
+    - name: Target limit flow
+      working-directory: cacti
+      env:
+        PFS_TEST_DATABASE: disposable
+      run: |
+        set -eu
+        php plugins/pfs/tests/bin/limit-flow.php
+        if grep -E "CMDPHP|FATAL:" log/cacti.log; then exit 1; fi
+        mv log/cacti.log log/limit.log
+
     - name: Thold and Maint replay
       working-directory: cacti
       env:

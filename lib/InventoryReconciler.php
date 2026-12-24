@@ -42,8 +42,8 @@ namespace Somethingwithproof\Pfs;
  *     the space of all others. At a limit, a node's new targets take the
  *     place of targets that are missing and that nobody reviewed: its own at
  *     once, those of another node only after SPARE_AFTER seconds unseen, the
- *     longest unseen first. Targets nobody reviewed whose node was deleted
- *     or disabled are given up at once too, missing or not, because no read
+ *     longest unseen first. Targets nobody reviewed whose node was deleted,
+ *     disabled, or moved are given up at once too, missing or not, because no read
  *     will ever report them missing. When new targets still do not fit, none of the
  *     node's is stored and its health shows a partial read; rules 2 to 5
  *     still apply to the targets already known.
@@ -64,7 +64,7 @@ final class InventoryReconciler {
 	 * @param array<int, ?NodeReport> $reads    node id => usable report, or null for a failed read
 	 * @param array<string, Target>   $existing target name => stored target of this filesystem
 	 * @param int                     $now      time of this run
-	 * @param ?list<int>              $active   ids of every enabled node, or null when not known
+	 * @param ?list<int>              $active   ids of the nodes that serve this filesystem, or null when not known
 	 */
 	public static function reconcile(Filesystem $filesystem, array $reads, array $existing, int $now = 0, ?array $active = null): InventoryPlan {
 		$reporters = [];
@@ -162,8 +162,8 @@ final class InventoryReconciler {
 	}
 
 	/**
-	 * Stored targets a full filesystem may give up: missing or without an
-	 * enabled node, never reviewed, and not reported in this run.
+	 * Stored targets a full filesystem may give up: missing or without a
+	 * serving node, never reviewed, and not reported in this run.
 	 *
 	 * @param array<int, ?NodeReport> $reads
 	 * @param array<string, Target>   $existing
