@@ -180,6 +180,14 @@ it('runs the GPFS node wrapper against mock read-only binaries and parses with G
 	expect($report->partial)->toBeFalse()
 		->and($failed->partial)->toBeTrue('a failed filesystem listing is reported as partial');
 
+	// One filesystem's failure does not cost the others their capacity, and
+	// what the failed command printed is not used.
+	$s->file('bin/mmdf-one', "#!/bin/sh\n$mmdf \"\$@\" | sed \"s/gpfs01/\$1/g\"\n[ \"\$1\" != gpfs02 ]\n", 0755);
+	$two  = str_replace(['MMDF_BIN=' . $mmdf, 'GPFS_FILESYSTEMS="gpfs01"'], ['MMDF_BIN=' . dirname($mmdf) . '/mmdf-one', 'GPFS_FILESYSTEMS="gpfs02 gpfs01"'], $mod);
+	$some = (new GpfsBackend())->parse(pfs_run_script($s->file('pfs-read-gpfs-two.sh', $two, 0700))->stdout);
+	expect($some->partial)->toBeTrue()
+		->and(array_keys($some->targets))->toEqualCanonicalizing(['gpfs01-MDT0000', 'gpfs01-OST0000']);
+
 	// Refuses arguments and ignores SSH_ORIGINAL_COMMAND.
 	expect(pfs_run_script($wrapper, ['reset'])->exitCode)->toBe(64)
 		->and(pfs_run_script($wrapper, [], ['PATH' => '/usr/bin:/bin', 'SSH_ORIGINAL_COMMAND' => 'id'])->stdout)->toStartWith("#pfs-gpfs 1\n")

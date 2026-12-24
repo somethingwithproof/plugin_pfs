@@ -118,9 +118,10 @@ collect_mmdf() {
 		fi
 		valid_fs "$fs" || continue
 		run "$MMDF_BIN" "$fs" -Y | awk -F: -v fs="$fs" '
-			BEGIN { ost_idx = 0; mdt_idx = 0; files_total = ""; files_free = "" }
-			$0 == "!! read-failed" { print; next }
-			$0 ~ /^pool / { print $0; next }
+			BEGIN { ost_idx = 0; mdt_idx = 0; files_total = ""; files_free = ""; rows = "" }
+			# A failed command may have stopped in the middle of a number.
+			$0 == "!! read-failed" { failed = 1; next }
+			$0 ~ /^pool / { rows = rows $0 "\n"; next }
 			$1 == "mmdf" && $2 == "inode" && $3 == "HEADER" {
 				for (i = 1; i <= NF; i++) ino_col[$i] = i
 				next
@@ -145,7 +146,11 @@ collect_mmdf() {
 				if (ptype == "mdt" && files_total ~ /^[0-9]+$/ && files_free ~ /^[0-9]+$/) {
 					line = line " files_total=" files_total " files_free=" files_free
 				}
-				print line " state=up"
+				rows = rows line " state=up\n"
+			}
+			END {
+				if (failed) print "!! read-failed"
+				else printf "%s", rows
 			}
 		'
 	done
@@ -205,7 +210,15 @@ if [ "$COLLECT_MMDF" = "1" ] && [ -x "$MMDF_BIN" ]; then
 	rc=${raw##*x}
 	body=${raw%x*}
 	if [ -n "$body" ] || [ "$rc" -ne 0 ]; then
-		emit_bounded mmdf "$rc" "$body"
+		# The parser drops a whole section that holds the marker, and all
+		# filesystems share this one: report the failure beside it.
+		case $body in
+			*'!! read-failed'*)
+				emit_bounded mmdf "$rc" "$(printf '%s\n' "$body" | grep -v '^!! read-failed$')"
+				emit_bounded mmdf_status 1 ''
+				;;
+			*) emit_bounded mmdf "$rc" "$body" ;;
+		esac
 	fi
 fi
 
