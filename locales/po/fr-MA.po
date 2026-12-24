@@ -637,6 +637,10 @@ msgstr "Le nœud n'a pas répondu avec le script de lecture fixe"
 msgid "The response ended before the read script finished"
 msgstr "La réponse s'est terminée avant la fin du script de lecture"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "Le nœud a signalé trop de nouvelles cibles"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "Accès aux nœuds"

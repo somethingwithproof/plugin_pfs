@@ -637,6 +637,10 @@ msgstr "Simpul tidak menjawab dengan skrip baca tetap"
 msgid "The response ended before the read script finished"
 msgstr "Respons berakhir sebelum skrip baca selesai"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "Node melaporkan terlalu banyak target baru"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "Akses Simpul"

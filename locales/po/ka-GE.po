@@ -637,6 +637,10 @@ msgstr "კვანძმა არ უპასუხა წაკითხვ
 msgid "The response ended before the read script finished"
 msgstr "პასუხი შეწყდა წაკითხვის სკრიპტის დასრულებამდე"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "კვანძმა ძალიან ბევრი ახალი სამიზნე შეატყობინა"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "კვანძზე წვდომა"

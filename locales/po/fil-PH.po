@@ -637,6 +637,10 @@ msgstr "Hindi sumagot ang node gamit ang nakatakdang read script"
 msgid "The response ended before the read script finished"
 msgstr "Natapos ang tugon bago matapos ang read script"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "Masyadong maraming bagong target ang iniulat ng node"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "Pag-access sa Node"

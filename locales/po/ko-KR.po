@@ -637,6 +637,10 @@ msgstr "노드가 고정 읽기 스크립트로 응답하지 않았습니다"
 msgid "The response ended before the read script finished"
 msgstr "읽기 스크립트가 완료되기 전에 응답이 종료되었습니다"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "노드가 너무 많은 새 대상을 보고했습니다"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "노드 액세스"

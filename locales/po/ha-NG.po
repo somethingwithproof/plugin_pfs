@@ -637,6 +637,10 @@ msgstr "Node ɗin bai amsa da ƙayyadadden rubutun karatu ba"
 msgid "The response ended before the read script finished"
 msgstr "Amsar ta ƙare kafin rubutun karatu ya gama"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "Node ɗin ya ba da rahoton sababbin maƙasudai da yawa fiye da kima"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "Shigar Node"

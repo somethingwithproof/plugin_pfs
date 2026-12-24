@@ -637,6 +637,10 @@ msgstr "لم تستجب العقدة بسكربت القراءة الثابت"
 msgid "The response ended before the read script finished"
 msgstr "انتهت الاستجابة قبل انتهاء سكربت القراءة"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "أبلغت العقدة عن عدد كبير جدًا من الأهداف الجديدة"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "الولوج إلى العقد"

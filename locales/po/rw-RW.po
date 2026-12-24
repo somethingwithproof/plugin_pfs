@@ -637,6 +637,10 @@ msgstr "Ihuriro ntiryashubije hakoreshejwe script yo gusoma yagenwe"
 msgid "The response ended before the read script finished"
 msgstr "Igisubizo cyarangiye mbere y'uko script yo gusoma irangira"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "Node yatangaje intego nshya nyinshi cyane"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "Uburenganzira ku mahuriro"

@@ -637,6 +637,10 @@ msgstr "Вузол не відповів через фіксований скр�
 msgid "The response ended before the read script finished"
 msgstr "Відповідь завершилася до завершення роботи скрипту зчитування"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "Вузол повідомив про занадто багато нових цілей"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "Доступ до вузлів"

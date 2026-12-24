@@ -637,6 +637,10 @@ msgstr "నోడ్ స్థిర రీడ్ స్క్రిప్ట్
 msgid "The response ended before the read script finished"
 msgstr "రీడ్ స్క్రిప్ట్ పూర్తి కావడానికి ముందే ప్రతిస్పందన ముగిసింది"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "నోడ్ చాలా ఎక్కువ కొత్త లక్ష్యాలను నివేదించింది"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "నోడ్ యాక్సెస్"

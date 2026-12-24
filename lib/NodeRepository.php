@@ -66,6 +66,18 @@ final class NodeRepository {
 	}
 
 	/**
+	 * Ids of the nodes whose reads supply this filesystem: enabled, and on
+	 * the poller that reads it. CacheRepository::drop() checks the same rule.
+	 *
+	 * @return ?list<int> null when they could not be read
+	 */
+	public function serving(int $filesystemId): ?array {
+		$rows = db_fetch_assoc_prepared('SELECT n.id FROM plugin_pfs_node n INNER JOIN plugin_pfs_filesystem f ON f.id = n.filesystem_id AND f.poller_id = n.poller_id WHERE f.id = ? AND n.admin_state = ?', [$filesystemId, AdminState::Enabled->value], true, $this->connection);
+
+		return is_array($rows) ? array_map(static fn (array $row): int => Row::int($row, 'id'), Row::rows($rows)) : null;
+	}
+
+	/**
 	 * Name taken.
 	 *
 	 * @param string $name

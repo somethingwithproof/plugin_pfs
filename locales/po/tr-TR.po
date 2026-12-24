@@ -637,6 +637,10 @@ msgstr "Düğüm sabit okuma betiği ile yanıt vermedi"
 msgid "The response ended before the read script finished"
 msgstr "Yanıt, okuma betiği tamamlanmadan sona erdi"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "Düğüm çok fazla yeni hedef bildirdi"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "Düğüm Erişimi"

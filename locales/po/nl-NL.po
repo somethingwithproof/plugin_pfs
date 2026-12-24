@@ -637,6 +637,10 @@ msgstr "De node antwoordde niet met het vaste leesscript"
 msgid "The response ended before the read script finished"
 msgstr "Het antwoord eindigde voordat het leesscript was voltooid"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "Het knooppunt heeft te veel nieuwe doelen gemeld"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "Nodetoegang"

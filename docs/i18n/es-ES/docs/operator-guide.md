@@ -1,4 +1,4 @@
-<!-- Source: docs/operator-guide.md; SHA256: 04d24a20264be47d3cdb37e5cb005362f2077950c6a89268e59b19462246fd2b -->
+<!-- Source: docs/operator-guide.md; SHA256: 029c640a1ae3e3c62d6ee5f692ead851814409fe00daac687da99529b88f7c3f -->
 
 <a id="operator-guide"></a>
 # Guía del operador
@@ -68,7 +68,7 @@ Reglas de la tabla:
 - **Contadores agregados.** Cada total deja de ser válido cuando la lectura más antigua que lo compone supera un intervalo y medio. Con una lectura de capacidad actual y un intervalo de 300 segundos, el total sigue siendo válido a los 450 segundos y pasa a ser desconocido a los 451. Una lectura de capacidad más reciente no amplía ese plazo. Los gauges de tasa también requieren que todas las lecturas que componen el total tengan la misma marca de tiempo.
 - **Destinos inactivos.** Lustre no imprime un contador que nunca contó desde su inicio. Las sumas lo consideran cero si el destino está presente, en servicio y comunicó sus otros valores en esa lectura; el gráfico por destino sigue mostrando un hueco ([ADR 0013](../../../decisions/0013-absent-counter-lines-count-as-zero-in-sums.md)).
 - **Cambios del conjunto de destinos.** Cuando uno entra o sale de una suma, esta es desconocida durante un sondeo para no dibujar todo su historial como un intervalo.
-- Los **destinos ausentes** conservan índice, fuentes e historial hasta que un administrador los ignore en el registro.
+- Los **destinos ausentes** conservan índice, fuentes e historial hasta que un administrador los ignore en el registro. Un sistema de archivos admite como máximo 10 000 destinos, y un nodo aporta como máximo 5000. Al llegar a un límite, los destinos nuevos de un nodo reemplazan a los suyos ausentes que nadie aceptó ni ignoró, y a los de otros nodos después de una semana, o de inmediato si ese nodo se eliminó, se desactivó o se movió. Un destino eliminado que vuelve recibe el mismo índice, por lo que sus fuentes de datos continúan.
 - **Falta de datos de capacidad en bytes.** Cuando solo llegan recuentos de inodos, `targets_missing` indica cuántos destinos carecen de datos de capacidad en bytes válidos. El valor de `age` sigue aumentando desde la última lectura de bytes. Antes de la primera lectura de bytes, se basa en la lectura de inodos.
 
 <a id="upgrade"></a>

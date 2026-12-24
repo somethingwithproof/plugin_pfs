@@ -75,6 +75,33 @@ final class TargetRepository {
 	}
 
 	/**
+	 * One page of the targets nobody reviewed yet. Cacti binds every value as
+	 * a string, which MySQL refuses in LIMIT, so the integers are formatted in.
+	 *
+	 * @param list<int> $filesystemIds
+	 *
+	 * @return list<Target>
+	 */
+	public function proposed(array $filesystemIds, int $limit, int $offset): array {
+		if ($filesystemIds === []) {
+			return [];
+		}
+
+		return $this->targets(Row::rows(db_fetch_assoc_prepared('SELECT * FROM plugin_pfs_target WHERE review = ? AND filesystem_id IN (' . implode(', ', array_fill(0, count($filesystemIds), '?')) . ') ORDER BY filesystem_id, type, target_index' . sprintf(' LIMIT %d OFFSET %d', $limit, $offset), [Review::Proposed->value, ...$filesystemIds], true, $this->connection)));
+	}
+
+	/**
+	 * @param list<int> $filesystemIds
+	 */
+	public function countProposed(array $filesystemIds): int {
+		if ($filesystemIds === []) {
+			return 0;
+		}
+
+		return (int) db_fetch_cell_prepared('SELECT COUNT(*) FROM plugin_pfs_target WHERE review = ? AND filesystem_id IN (' . implode(', ', array_fill(0, count($filesystemIds), '?')) . ')', [Review::Proposed->value, ...$filesystemIds], '', true, $this->connection);
+	}
+
+	/**
 	 * Find.
 	 *
 	 * @param int $id

@@ -637,6 +637,10 @@ msgstr "Węzeł nie odpowiedział za pomocą ustalonego skryptu odczytu"
 msgid "The response ended before the read script finished"
 msgstr "Odpowiedź zakończyła się przed ukończeniem skryptu odczytu"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "Węzeł zgłosił zbyt wiele nowych celów"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "Dostęp do węzłów"

@@ -637,6 +637,10 @@ msgstr "Nọdụ ahụ ejighị edemede ọgụgụ e debere zaa"
 msgid "The response ended before the read script finished"
 msgstr "Azịza ahụ kwụsịrị tupu edemede ọgụgụ agwụchaa"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "Node ahụ kọrọ ọtụtụ ebumnuche ọhụrụ karịrị akarị"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "Ịnweta Nọdụ"

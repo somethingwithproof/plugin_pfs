@@ -26,10 +26,14 @@ final readonly class InventoryPlan {
 	/**
 	 * @param array<string, TargetUpdate> $updates target name => decision
 	 * @param array<int, int>             $foreign node id => targets of another filesystem it reported
+	 * @param array<int, int>             $refused node id => new targets refused because the filesystem would exceed its limit
+	 * @param array<string, Target>       $dropped target name => stored target removed to make room
 	 */
 	public function __construct(
 		public array $updates,
 		public array $foreign,
+		public array $refused = [],
+		public array $dropped = [],
 	) {
 	}
 }

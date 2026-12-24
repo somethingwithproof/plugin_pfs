@@ -637,6 +637,10 @@ msgstr "节点未使用固定读取脚本响应"
 msgid "The response ended before the read script finished"
 msgstr "读取脚本结束前响应已结束"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "节点报告的新目标过多"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "节点访问"

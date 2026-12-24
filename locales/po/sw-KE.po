@@ -637,6 +637,10 @@ msgstr "Nodi haikujibu kwa hati maalumu ya usomaji"
 msgid "The response ended before the read script finished"
 msgstr "Jibu liliisha kabla hati ya usomaji haijakamilika"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "Nodi iliripoti malengo mapya mengi mno"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "Ufikiaji wa Nodi"

@@ -30,6 +30,9 @@ final class AdminPage {
 	/** File constant. */
 	public const FILE = 'pfs_admin.php';
 
+	/** Rows per page of targets awaiting review. */
+	private const PROPOSALS_PER_PAGE = 200;
+
 	/**
 	 * Initialize AdminPage.
 	 *
@@ -70,7 +73,7 @@ final class AdminPage {
 	 * html_start_box() prints its title as markup, so names in titles are
 	 * escaped before they go in.
 	 */
-	public function renderList(): void {
+	public function renderList(int $page = 1): void {
 		$filesystems = $this->filesystemMap();
 		$pollers     = $this->pollers->names();
 		$nodes       = $this->visibleNodes($filesystems);
@@ -123,7 +126,7 @@ final class AdminPage {
 		html_end_box();
 
 		$this->renderNetworks($pollers);
-		$this->renderProposals($filesystems);
+		$this->renderProposals($filesystems, $page);
 
 		html_start_box(__('Export', 'pfs'), '100%', '', '3', 'center', '');
 		print '<tr><td>' . html_escape(__('Download the registry (filesystems, nodes, networks, and target review) as JSON before an uninstall that drops the plugin tables. It holds no key or credential.', 'pfs')) . '</td>'
@@ -290,30 +293,30 @@ final class AdminPage {
 	 *
 	 * @param array<int, Filesystem> $filesystems
 	 */
-	private function renderProposals(array $filesystems): void {
+	private function renderProposals(array $filesystems, int $page): void {
+		$ids   = array_values(array_map(static fn (Filesystem $f): int => $f->id, array_filter($filesystems, fn (Filesystem $f): bool => $this->backends->has($f->backend))));
+		$total = $this->targets->countProposed($ids);
+		$pages = max(1, (int) ceil($total / self::PROPOSALS_PER_PAGE));
+		$page  = max(1, min($page, $pages));
+		$nav   = $total > self::PROPOSALS_PER_PAGE ? html_nav_bar(self::FILE, 21, $page, self::PROPOSALS_PER_PAGE, $total, 5) : '';
+
+		print $nav;
 		html_start_box(__('Targets Awaiting Review', 'pfs'), '100%', '', '3', 'center', '');
 		print Format::header([__('Target', 'pfs'), __('Filesystem', 'pfs'), __('Presence', 'pfs'), __('Values It Adds', 'pfs'), __('Actions', 'pfs')]);
 
-		$shown = 0;
-
-		foreach ($this->targets->all() as $target) {
-			$fs = $filesystems[$target->filesystemId] ?? null;
-
-			if ($target->review !== Review::Proposed || $fs === null || !$this->backends->has($fs->backend)) {
-				continue;
-			}
-
-			$shown++;
+		foreach ($this->targets->proposed($ids, self::PROPOSALS_PER_PAGE, ($page - 1) * self::PROPOSALS_PER_PAGE) as $target) {
+			$fs = $filesystems[$target->filesystemId];
 			print '<tr class="tableRow"><td>' . html_escape($target->name()) . '</td><td>' . html_escape($fs->name) . '</td><td>' . html_escape($target->presence->value) . '</td>'
 				. '<td>' . $this->backends->valueCount($fs->backend, $target->targetId->type) . '</td>'
 				. '<td>' . $this->actionForm('accept_target', $target->id, __('Accept', 'pfs')) . ' ' . $this->actionForm('ignore_target', $target->id, __('Ignore', 'pfs')) . '</td></tr>';
 		}
 
-		if ($shown === 0) {
+		if ($total === 0) {
 			print '<tr><td colspan="5"><em>' . html_escape(__('No targets await review.', 'pfs')) . '</em></td></tr>';
 		}
 
 		html_end_box();
+		print $nav;
 	}
 
 	/**

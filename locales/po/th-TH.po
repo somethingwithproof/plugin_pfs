@@ -637,6 +637,10 @@ msgstr "โหนดไม่ได้ตอบกลับด้วยสคร
 msgid "The response ended before the read script finished"
 msgstr "การตอบกลับสิ้นสุดก่อนที่สคริปต์อ่านจะทำงานเสร็จ"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "โหนดรายงานเป้าหมายใหม่มากเกินไป"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "การเข้าถึงโหนด"

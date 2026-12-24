@@ -637,6 +637,10 @@ msgstr "Възелът не отговори чрез фиксирания ск�
 msgid "The response ended before the read script finished"
 msgstr "Отговорът приключи преди скриптът за четене да завърши"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "Възелът отчете твърде много нови цели"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "Достъп до възли"

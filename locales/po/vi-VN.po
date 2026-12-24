@@ -637,6 +637,10 @@ msgstr "Nút không trả lời bằng tập lệnh đọc cố định"
 msgid "The response ended before the read script finished"
 msgstr "Phản hồi kết thúc trước khi tập lệnh đọc hoàn tất"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "Nút đã báo cáo quá nhiều mục tiêu mới"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "Truy cập nút"

@@ -637,6 +637,10 @@ msgstr "ኖዱ በቋሚው የንባብ ስክሪፕት መልስ አልሰጠ�
 msgid "The response ended before the read script finished"
 msgstr "የንባብ ስክሪፕቱ ከማለቁ በፊት ምላሹ አብቅቷል"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "ኖዱ በጣም ብዙ አዲስ ዒላማዎችን ሪፖርት አድርጓል"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "የኖድ መዳረሻ"

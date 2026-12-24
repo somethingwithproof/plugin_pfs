@@ -637,6 +637,10 @@ msgstr "Nóòdù kò dáhùn pẹ̀lú ìwé-àṣẹ kíkà tí a yàn"
 msgid "The response ended before the read script finished"
 msgstr "Ìdáhùn náà parí kí ìwé-àṣẹ kíkà tó parí"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "Nódù náà ròyìn àwọn ibi àfojúsùn tuntun tí ó pọ̀ jù"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "Ìwọlé Nóòdù"

@@ -637,6 +637,10 @@ msgstr "নোডটি নির্ধারিত রিড স্ক্রি
 msgid "The response ended before the read script finished"
 msgstr "রিড স্ক্রিপ্ট শেষ হওয়ার আগেই প্রতিক্রিয়া সমাপ্ত হয়েছে"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "নোডটি অত্যধিক নতুন টার্গেট রিপোর্ট করেছে"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "নোড অ্যাক্সেস"

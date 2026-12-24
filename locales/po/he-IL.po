@@ -637,6 +637,10 @@ msgstr "הצומת לא השיב באמצעות סקריפט הקריאה הקב
 msgid "The response ended before the read script finished"
 msgstr "התגובה הסתיימה לפני שסקריפט הקריאה סיים"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "הצומת דיווח על יותר מדי יעדים חדשים"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "גישה לצמתים"

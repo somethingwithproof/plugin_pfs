@@ -2,6 +2,8 @@
 
 Review for [#56](https://github.com/somethingwithproof/plugin_pfs/issues/56) (REQ-SEC-020, REQ-SEC-021), done 2026-11-15 by the author against the code at milestone 4. It is a self-review: it does not replace the external review the issue asks for, and it does not claim the plugin has no other weaknesses. Report vulnerabilities privately as described in [SECURITY.md](../SECURITY.md).
 
+This review covered Lustre only. The Storage Scale and BeeGFS readers and the remote collector reports came later; the statements below name Lustre where they apply to it alone.
+
 ## Scope and trust boundaries
 
 | Boundary | Who is on each side | What crosses it |
@@ -29,11 +31,11 @@ No issue found. Residual: framing is in-band. A line inside a parameter file tha
 ### Input parsing
 
 - The parser accepts only the protocol header, section headers, and the end marker; an answer without the end marker, or with anything after it, is rejected as incomplete. Unframed output is rejected and reported on the health page.
-- Each value is matched by an anchored, bounded regular expression; a malformed number, a counter printed twice, or a section printed twice is unknown, never zero. At most 50,000 sections are read per answer; the response size is capped by **Maximum Response** before parsing, and a larger answer is discarded unread.
-- Target names must match the Lustre `<fsname>-OST|MDT<hex>` pattern and the registered filesystem; anything else is counted and ignored. Unknown parameter paths are counted and ignored.
+- Each value is matched by an anchored, bounded regular expression; a malformed number or a section printed twice is unknown, never zero, and so is a Lustre counter printed twice. For Storage Scale, a repeated line replaces the earlier one. At most 50,000 sections are read per Lustre answer and 20,000 per Storage Scale or BeeGFS answer; the response size is capped by **Maximum Response** before parsing, and a larger answer is discarded unread.
+- Stored target names match `<fsname>-OST|MDT<hex>` and the registered filesystem; anything else is counted and ignored. The Storage Scale and BeeGFS parsers build that name from validated fields.
+- A filesystem holds at most 10,000 targets, and one node supplies at most 5,000 of them, missing ones included. When a node reports more new targets than fit, none of them is stored, and the read is recorded as partial with the reason. At a limit, new targets replace only missing ones that nobody reviewed: the node's own at once, another node's after seven days unseen, or at once when that node was deleted, disabled, or moved (`tests/unit/state_test.php`, `tests/bin/limit-flow.php`). Two faulty nodes can still fill a filesystem; deleting, disabling, or moving one makes room again. Targets an administrator accepted or ignored never make room.
+- Unknown parameter paths are counted and ignored.
 - The failure run in `tests/bin/failure-replay.sh` exercises unreachable, changed host key, a hung node, an oversized answer, and unframed output through the production reader; each is recorded as a failed read and leaves the cached values unchanged.
-
-No issue found.
 
 ### Output escaping
 
@@ -68,7 +70,7 @@ Residual: an account that can write `resource/script_server/` can still replace 
 
 ### Database access
 
-- SQL is in `Schema` and the `*Repository` classes, plus the statements in `include/unbooted-uninstall.php`, and every statement goes through Cacti's `*_prepared` functions with values bound (checked by search at this review; no test enforces it). Table and column names are constants.
+- SQL is in `Schema`, `BatchUpserter`, and the `*Repository` classes, plus the statements in `include/unbooted-uninstall.php`, and every statement goes through Cacti's `*_prepared` functions with values bound (checked by search at this review; no test enforces it). Table and column names are constants.
 
 No issue found.
 
@@ -85,7 +87,8 @@ None in this pass. The device-permission gap found in milestone 3 was fixed then
 5. `LustreBackend::parse()` with crafted input: memory and time at the size limits.
 6. The permission suite results (`tests/bin/page-permissions.php`, `tests/bin/device-permissions.php`) and the realm and `is_device_allowed()` checks in `pfs.php`, `pfs_operator.php`, `pfs_admin.php`, and `pfs_health.php`, and the realm deferral in `pfs_auth_alternate_realms()`.
 7. The query file copy and uninstall removal, including the symbolic link refusal and the temporary file and rename.
-8. Remote data collectors are phase 2 and out of scope here; `remote_agent` actions do not exist yet.
+8. The `remote_agent` actions `pfs_inventory` and `pfs_health` and the replication hook, which this review did not cover.
+9. `node/pfs-read-gpfs.sh` and `node/pfs-read-beegfs.sh`, which run vendor commands, and their parsers.
 
 ## Owners
 

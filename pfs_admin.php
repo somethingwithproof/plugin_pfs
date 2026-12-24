@@ -298,6 +298,6 @@ switch ($pfs_action) {
 		exit;
 	default:
 		top_header();
-		$pfs_page->renderList();
+		$pfs_page->renderList((int) get_filter_request_var('page'));
 		bottom_footer();
 }

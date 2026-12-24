@@ -217,6 +217,21 @@ final class Reader {
 	}
 
 	/**
+	 * Ids of the nodes that serve this filesystem, or null when not known. A
+	 * list without a node of this very run is not trusted: Cacti's full sync
+	 * empties a remote collector's node table before it fills it again.
+	 *
+	 * @param list<int> $read ids of the nodes read in this run
+	 *
+	 * @return ?list<int>
+	 */
+	private function servingNodes(int $filesystemId, array $read): ?array {
+		$serving = $this->nodes->serving($filesystemId);
+
+		return $serving === null || array_diff($read, $serving) !== [] ? null : $serving;
+	}
+
+	/**
 	 * @param list<Node>                $nodes  this filesystem's due nodes
 	 * @param array<int, NodeRead>      $reads
 	 * @param array<int, NodeHealth>    $health
@@ -259,7 +274,7 @@ final class Reader {
 		}
 
 		$existing = $this->targets->forFilesystem($filesystem->id);
-		$plan     = InventoryReconciler::reconcile($filesystem, $reports, $existing);
+		$plan     = InventoryReconciler::reconcile($filesystem, $reports, $existing, $now, $this->servingNodes($filesystem->id, array_keys($reports)));
 		$previous = $this->observations->forFilesystem($filesystem->id);
 		$specs    = [];
 
@@ -273,7 +288,20 @@ final class Reader {
 			$writes[] = ['update' => $update, 'observations' => $this->observationsFor($update, $specs[$update->id->type->value] ?? [], $previous, $filesystem, $now)];
 		}
 
+		if ($plan->dropped !== []) {
+			Log::warning(sprintf('Filesystem %d: %d missing or orphaned targets nobody reviewed make room for new ones', $filesystem->id, count($plan->dropped)));
+		}
+
 		foreach ($records as $i => $record) {
+			$refused = $plan->refused[$record->nodeId] ?? 0;
+
+			if ($refused > 0) {
+				$record      = new NodeHealth($record->nodeId, $record->lastAttempt, $record->lastSuccess, $record->duration, $record->bytes, Collection::Partial, ReadError::TargetLimit, $record->version, $record->unexpectedSections, $record->rejectedNames);
+				$records[$i] = $record;
+
+				Log::warning(sprintf('Node %d: %d new targets refused; filesystem %d may hold %d, and one node may supply %d', $record->nodeId, $refused, $filesystem->id, InventoryReconciler::MAX_TARGETS, InventoryReconciler::MAX_NODE_TARGETS));
+			}
+
 			$foreign = $plan->foreign[$record->nodeId] ?? 0;
 
 			if ($foreign > 0) {
@@ -288,10 +316,10 @@ final class Reader {
 			Log::warning(sprintf('Filesystem %d: %d target names from node output were rejected', $filesystem->id, $rejected));
 		}
 
-		$summary = SummaryCalculator::calculate(self::summaryTargets($existing, $plan->updates, $previous, $writes), $this->summaries->find($filesystem->id), $filesystem->interval, $now);
+		$summary = SummaryCalculator::calculate(self::summaryTargets(array_diff_key($existing, $plan->dropped), $plan->updates, $previous, $writes), $this->summaries->find($filesystem->id), $filesystem->interval, $now);
 
-		if (!$this->cache->apply($pollerId, $this->holder, $now, $filesystem, $writes, $records, $summary)) {
-			Log::warning(sprintf('Filesystem %d: results discarded because the reader lease was lost', $filesystem->id));
+		if (!$this->cache->apply($pollerId, $this->holder, $now, $filesystem, $writes, $records, $summary, array_values($plan->dropped))) {
+			Log::warning(sprintf('Filesystem %d: results discarded because the reader lease was lost or its targets were changed meanwhile', $filesystem->id));
 		}
 	}
 
