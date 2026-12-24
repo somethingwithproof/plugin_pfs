@@ -637,6 +637,10 @@ msgstr "Noden svarade inte med det fasta lässkriptet"
 msgid "The response ended before the read script finished"
 msgstr "Svaret avbröts innan lässkriptet hann slutföras"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "Noden rapporterade för många nya mål"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "Nodåtkomst"

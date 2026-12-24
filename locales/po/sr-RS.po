@@ -637,6 +637,10 @@ msgstr "Чвор није одговорио помоћу фиксне скри�
 msgid "The response ended before the read script finished"
 msgstr "Одговор се завршио пре него што је скрипта за читање завршила"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "Чвор је пријавио превише нових циљева"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "Приступ чворовима"

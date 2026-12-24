@@ -637,6 +637,10 @@ msgstr "Mezgls neatbildēja ar fiksēto lasīšanas skriptu"
 msgid "The response ended before the read script finished"
 msgstr "Atbilde beidzās pirms lasīšanas skripta pabeigšanas"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "Mezgls ziņoja par pārāk daudziem jauniem mērķiem"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "Piekļuve mezgliem"

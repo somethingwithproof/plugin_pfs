@@ -37,10 +37,17 @@ namespace Somethingwithproof\Pfs;
  *  5. Not reported, while its last source failed or was not read: unchanged,
  *     so its age shows the outage. A conflict ends as missing only when
  *     every node read this run answered without it.
+ *  6. A filesystem holds at most MAX_TARGETS, stored ones included. When a
+ *     node's new targets do not fit, none of them is stored and its answer
+ *     counts as partial; the targets already known still update. Targets are
+ *     never deleted, so without a limit one node could fill the inventory.
  *
  * It decides only; the cache writer applies the plan.
  */
 final class InventoryReconciler {
+	/** Targets one filesystem may hold; the design goal is 2,000 (REQ-PERF-001). */
+	public const MAX_TARGETS = 10000;
+
 	/**
 	 * @param array<int, ?NodeReport> $reads    node id => usable report, or null for a failed read
 	 * @param array<string, Target>   $existing target name => stored target of this filesystem
@@ -48,15 +55,31 @@ final class InventoryReconciler {
 	public static function reconcile(Filesystem $filesystem, array $reads, array $existing): InventoryPlan {
 		$reporters = [];
 		$foreign   = [];
+		$refused   = [];
+		$total     = count($existing);
 
 		foreach ($reads as $nodeId => $report) {
+			$known = [];
+			$new   = [];
+
 			foreach ($report->targets ?? [] as $name => $target) {
 				if ($target->id->filesystem !== $filesystem->name) {
 					$foreign[$nodeId] = ($foreign[$nodeId] ?? 0) + 1;
-
-					continue;
+				} elseif (isset($existing[$name]) || isset($reporters[$name])) {
+					$known[$name] = $target;
+				} else {
+					$new[$name] = $target;
 				}
+			}
 
+			if ($new !== [] && $total + count($new) > self::MAX_TARGETS) {
+				$refused[$nodeId] = count($new);
+				$new              = [];
+			}
+
+			$total += count($new);
+
+			foreach ($known + $new as $name => $target) {
 				$reporters[$name][$nodeId] = $target;
 			}
 		}
@@ -75,7 +98,7 @@ final class InventoryReconciler {
 			$updates[$name] = new TargetUpdate($first->id, $existing[$name] ?? null, Presence::Present, (int) array_key_first($byNode), $first);
 		}
 
-		$completeReads = array_filter($reads, static fn (?NodeReport $report): bool => $report !== null && $report->complete && !$report->partial);
+		$completeReads = array_filter($reads, static fn (?NodeReport $report, int $nodeId): bool => $report !== null && $report->complete && !$report->partial && !isset($refused[$nodeId]), ARRAY_FILTER_USE_BOTH);
 		$allNodesAnswered = $reads !== [] && count($completeReads) === count($reads);
 
 		foreach ($existing as $name => $target) {
@@ -99,6 +122,6 @@ final class InventoryReconciler {
 
 		ksort($updates);
 
-		return new InventoryPlan($updates, $foreign);
+		return new InventoryPlan($updates, $foreign, $refused);
 	}
 }

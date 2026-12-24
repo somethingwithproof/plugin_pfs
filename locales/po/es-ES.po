@@ -637,6 +637,10 @@ msgstr "El nodo no respondió con el script de lectura fijo"
 msgid "The response ended before the read script finished"
 msgstr "La respuesta terminó antes de finalizar el script de lectura"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "El nodo informó de demasiados destinos nuevos"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "Acceso a nodos"

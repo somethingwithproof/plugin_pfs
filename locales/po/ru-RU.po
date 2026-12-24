@@ -637,6 +637,10 @@ msgstr "Узел ответил не через фиксированный ск�
 msgid "The response ended before the read script finished"
 msgstr "Ответ завершился до окончания работы скрипта чтения"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "Узел сообщил о слишком большом количестве новых целей"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "Доступ к узлам"

@@ -637,6 +637,10 @@ msgstr "نوڈ نے مقررہ ریڈ اسکرپٹ کے ساتھ جواب نہی
 msgid "The response ended before the read script finished"
 msgstr "ریڈ اسکرپٹ ختم ہونے سے پہلے جواب منقطع ہو گیا"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "نوڈ نے بہت زیادہ نئے ٹارگٹ رپورٹ کیے"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "نوڈ تک رسائی"

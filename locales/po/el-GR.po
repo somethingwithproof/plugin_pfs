@@ -637,6 +637,10 @@ msgstr "Ο κόμβος δεν απάντησε με το σταθερό σεν�
 msgid "The response ended before the read script finished"
 msgstr "Η απάντηση τερματίστηκε πριν ολοκληρωθεί το σενάριο ανάγνωσης"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "Ο κόμβος ανέφερε πάρα πολλούς νέους στόχους"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "Πρόσβαση σε κόμβους"

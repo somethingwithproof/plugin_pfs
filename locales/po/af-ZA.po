@@ -637,6 +637,10 @@ msgstr "Die nodus het nie met die vaste leesskrip geantwoord nie"
 msgid "The response ended before the read script finished"
 msgstr "Die antwoord het geëindig voordat die leesskrip voltooi het"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "Die node het te veel nuwe teikens gerapporteer"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "Nodustoegang"

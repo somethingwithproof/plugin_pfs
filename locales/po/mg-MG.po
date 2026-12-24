@@ -637,6 +637,10 @@ msgstr "Tsy namaly tamin'ny baikon-tsoratra famakiana raikitra ny teboka"
 msgid "The response ended before the read script finished"
 msgstr "Nifarana alohan'ny nahavitan'ny baikon-tsoratra famakiana ny valinteny"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "Nitatitra tanjona vaovao be loatra ny node"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "Fidirana amin'ny teboka"

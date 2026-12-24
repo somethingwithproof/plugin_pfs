@@ -274,6 +274,15 @@ final class Reader {
 		}
 
 		foreach ($records as $i => $record) {
+			$refused = $plan->refused[$record->nodeId] ?? 0;
+
+			if ($refused > 0) {
+				$record      = new NodeHealth($record->nodeId, $record->lastAttempt, $record->lastSuccess, $record->duration, $record->bytes, Collection::Partial, ReadError::TargetLimit, $record->version, $record->unexpectedSections, $record->rejectedNames);
+				$records[$i] = $record;
+
+				Log::warning(sprintf('Node %d: %d new targets refused; filesystem %d may hold %d', $record->nodeId, $refused, $filesystem->id, InventoryReconciler::MAX_TARGETS));
+			}
+
 			$foreign = $plan->foreign[$record->nodeId] ?? 0;
 
 			if ($foreign > 0) {

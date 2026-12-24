@@ -637,6 +637,10 @@ msgstr "नोडने निश्चित वाचन स्क्रिप
 msgid "The response ended before the read script finished"
 msgstr "वाचन स्क्रिप्ट पूर्ण होण्यापूर्वीच प्रतिसाद समाप्त झाला"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "नोडने खूप जास्त नवीन लक्ष्ये नोंदवली"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "नोड प्रवेश"

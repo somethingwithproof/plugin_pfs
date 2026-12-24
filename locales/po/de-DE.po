@@ -637,6 +637,10 @@ msgstr "Der Knoten hat nicht mit dem festgelegten Leseskript geantwortet"
 msgid "The response ended before the read script finished"
 msgstr "Die Antwort wurde beendet, bevor das Leseskript abgeschlossen war"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "Der Knoten hat zu viele neue Ziele gemeldet"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "Knotenzugriff"

@@ -142,6 +142,39 @@ describe('reset detection', function () {
 });
 
 describe('inventory', function () {
+	it('stores none of a node\'s new targets when they do not fit, and keeps the other nodes working', function () {
+		$many     = static fn (int $from, int $count): array => array_map(static fn (int $i): string => sprintf('scratch-OST%04x', $i), range($from, $from + $count - 1));
+		$existing = ['scratch-OST0000' => pfs_target('scratch-OST0000', 3), 'scratch-OST0001' => pfs_target('scratch-OST0001', 4), 'scratch-OST0002' => pfs_target('scratch-OST0002', 3)];
+		$flood    = pfs_report(array_merge(['scratch-OST0000'], $many(100, InventoryReconciler::MAX_TARGETS - 2)));
+		$plan     = InventoryReconciler::reconcile(pfs_fs(), [3 => $flood, 4 => pfs_report(['scratch-OST0001', 'scratch-OST0003'])], $existing);
+
+		// Node 3's known target updates; OST0002 is not marked missing, since
+		// the refused answer counts as partial. Node 4 can still add a target.
+		expect($plan->refused)->toBe([3 => InventoryReconciler::MAX_TARGETS - 2])
+			->and(array_keys($plan->updates))->toBe(['scratch-OST0000', 'scratch-OST0001', 'scratch-OST0003']);
+
+		$fits = InventoryReconciler::reconcile(pfs_fs(), [3 => pfs_report(array_merge(array_keys($existing), $many(100, InventoryReconciler::MAX_TARGETS - 3)))], $existing);
+		expect($fits->refused)->toBe([])
+			->and(count($fits->updates))->toBe(InventoryReconciler::MAX_TARGETS);
+	});
+
+	it('counts new targets of every node in a run and stored targets that are missing', function () {
+		$half  = intdiv(InventoryReconciler::MAX_TARGETS, 2);
+		$names = static fn (int $from, int $count): array => array_map(static fn (int $i): string => sprintf('scratch-OST%04x', $i), range($from, $from + $count - 1));
+		$plan  = InventoryReconciler::reconcile(pfs_fs(), [3 => pfs_report($names(0, $half)), 4 => pfs_report($names($half, $half)), 5 => pfs_report(['scratch-MDT0000'])], []);
+		expect($plan->refused)->toBe([5 => 1])
+			->and(count($plan->updates))->toBe(InventoryReconciler::MAX_TARGETS);
+
+		// Other names on each read cannot grow the inventory past the limit.
+		$stored = [];
+		foreach ($names(0, InventoryReconciler::MAX_TARGETS) as $name) {
+			$stored[$name] = pfs_target($name, 3, Presence::Missing);
+		}
+		$next = InventoryReconciler::reconcile(pfs_fs(), [3 => pfs_report(['scratch-OSTfff0'])], $stored);
+		expect($next->refused)->toBe([3 => 1])
+			->and($next->updates)->toBe([]);
+	});
+
 	it('proposes new targets with the reporting node as source', function () {
 		$plan = InventoryReconciler::reconcile(pfs_fs(), [3 => pfs_report(['scratch-OST0000', 'scratch-OST0001'])], []);
 

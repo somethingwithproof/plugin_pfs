@@ -637,6 +637,10 @@ msgstr "ノードが固定読み取りスクリプトで応答しませんでし
 msgid "The response ended before the read script finished"
 msgstr "読み取りスクリプトの完了前に応答が終了しました"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "ノードが報告した新しいターゲットが多すぎます"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "ノードアクセス"

@@ -46,6 +46,8 @@ enum ReadError: string {
 	case Unframed    = 'unframed';
 	/** ReadError incomplete case. */
 	case Incomplete  = 'incomplete';
+	/** ReadError target limit case. */
+	case TargetLimit = 'target_limit';
 
 	/**
 	 * Message.
@@ -65,6 +67,7 @@ enum ReadError: string {
 			self::ExitStatus  => __('The read command failed', 'pfs'),
 			self::Unframed    => __('The node did not answer with the fixed read script', 'pfs'),
 			self::Incomplete  => __('The response ended before the read script finished', 'pfs'),
+			self::TargetLimit => __('The node reported too many new targets', 'pfs'),
 		};
 	}
 }

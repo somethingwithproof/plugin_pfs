@@ -637,6 +637,10 @@ msgstr "Noodhku kuma jawaabin qoraalka akhriska ee go'an"
 msgid "The response ended before the read script finished"
 msgstr "Jawaabtu waxay dhammaatay ka hor inta uusan qoraalka akhrisku dhammaan"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "Node-ku wuxuu soo sheegay bartilmaameedyo cusub oo aad u badan"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "Gelitaanka Noodhka"

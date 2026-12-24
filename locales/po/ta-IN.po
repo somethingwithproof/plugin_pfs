@@ -637,6 +637,10 @@ msgstr "நிலையான வாசிப்பு ஸ்கிரிப்�
 msgid "The response ended before the read script finished"
 msgstr "வாசிப்பு ஸ்கிரிப்ட் முடிவதற்குள் பதிலளிப்பு முடிவடைந்தது"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "நோட் மிக அதிகமான புதிய இலக்குகளைத் தெரிவித்தது"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "முனை அணுகல்"

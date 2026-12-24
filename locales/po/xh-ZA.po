@@ -637,6 +637,10 @@ msgstr "Inowudi ayiphendulanga ngesikripthi sokufunda esisigxina"
 msgid "The response ended before the read script finished"
 msgstr "Impendulo iphele phambi kokuba isikripthi sokufunda sigqibe"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "Inowudi ixele iithagethi ezintsha ezininzi kakhulu"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "Ufikelelo Kwinowudi"

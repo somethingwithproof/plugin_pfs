@@ -637,6 +637,10 @@ msgstr "節點未使用固定的讀取指令碼回應"
 msgid "The response ended before the read script finished"
 msgstr "回應在讀取指令碼完成前便已結束"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "節點回報的新目標過多"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "節點存取"

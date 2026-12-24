@@ -637,6 +637,10 @@ msgstr "Nod tidak menjawab dengan skrip bacaan tetap"
 msgid "The response ended before the read script finished"
 msgstr "Respons tamat sebelum skrip bacaan selesai"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "Nod melaporkan terlalu banyak sasaran baharu"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "Akses Nod"

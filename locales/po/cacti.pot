@@ -639,6 +639,10 @@ msgstr ""
 msgid "The response ended before the read script finished"
 msgstr ""
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr ""
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr ""

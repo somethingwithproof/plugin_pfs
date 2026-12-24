@@ -637,6 +637,10 @@ msgstr "گره با اسکریپت خواندن ثابت پاسخ نداد"
 msgid "The response ended before the read script finished"
 msgstr "پاسخ پیش از پایان اسکریپت خواندن متوقف شد"
 
+#: lib/ReadError.php
+msgid "The node reported too many new targets"
+msgstr "گره تعداد بیش از حدی هدف جدید گزارش کرد"
+
 #: lib/Settings.php
 msgid "Node Access"
 msgstr "دسترسی به گره"

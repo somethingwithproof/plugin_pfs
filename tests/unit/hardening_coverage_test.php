@@ -346,6 +346,41 @@ it('retries a remote node beyond the clock skew allowance and keeps the normal p
 	}
 });
 
+it('stores no target of an answer over the filesystem limit and records why', function () {
+	pfs_reset_unit_globals();
+	$now   = 1800000000;
+	$lines = [\Somethingwithproof\Pfs\BeegfsBackend::PROTOCOL, '== storage_targets'];
+
+	for ($i = 1; $i <= \Somethingwithproof\Pfs\InventoryReconciler::MAX_TARGETS + 1; $i++) {
+		$lines[] = "target fs=scratch id=$i reachability=online consistency=GOOD disk_space_total=1024000 disk_space_free=512000";
+	}
+
+	$lines[] = \Somethingwithproof\Pfs\BeegfsBackend::END;
+	$sources = new NodeSources();
+	$sources->register(AccessMethod::Ssh, new FixtureNodeSource([2 => implode("\n", $lines) . "\n"]));
+
+	try {
+		$GLOBALS['__pfs_db_rows'] = [
+			'FROM plugin_pfs_reader'      => [[1]],
+			'FROM plugin_pfs_filesystem'  => [['id' => 1, 'name' => 'scratch', 'backend' => 'beegfs', 'poller_id' => 1, 'expected_interval' => 300, 'admin_state' => 'enabled']],
+			'FROM plugin_pfs_node_health' => [],
+			'FROM plugin_pfs_node'        => [['id' => 2, 'filesystem_id' => 1, 'name' => 'oss2', 'role' => 'oss', 'poller_id' => 1, 'endpoint' => '192.0.2.2', 'ssh_user' => 'pfsread', 'access_method' => 'ssh', 'admin_state' => 'enabled']],
+		];
+		pfs_reader_with(1, $sources, new FixedClock($now))->run(1, 240, 4, 30);
+
+		$writes = $GLOBALS['__pfs_db_exec'];
+		$health = array_values(array_filter($writes, static fn (array $w): bool => str_contains($w['sql'], 'INSERT INTO plugin_pfs_node_health')));
+		$stored = array_filter($writes, static fn (array $w): bool => str_contains($w['sql'], 'plugin_pfs_target') || str_contains($w['sql'], 'plugin_pfs_observation'));
+
+		expect($health)->toHaveCount(1)
+			->and($health[0]['params'])->toContain('partial')
+			->and($health[0]['params'])->toContain('target_limit')
+			->and($stored)->toBe([]);
+	} finally {
+		pfs_reset_unit_globals();
+	}
+});
+
 it('runs Reader end-to-end with fixtures, shards, failures, missing sources, and lease loss', function () {
 	$clock   = new FixedClock(1800000000);
 	$lustre  = (string) file_get_contents(dirname(__DIR__) . '/fixtures/lustre/oss-2.15.txt');
