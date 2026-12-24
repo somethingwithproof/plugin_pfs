@@ -193,6 +193,17 @@ describe('inventory', function () {
 		// Node 4 supplies as many as it may; node 3's space is not for it.
 		expect($run(4, ['scratch-MDT0000'])->refused)->toBe([4 => 1]);
 
+		// Node 4 was deleted or disabled: its targets nobody reviewed make
+		// room at once, reviewed ones stay, and unknown nodes free nothing.
+		$full['scratch-OST2000'] = $make(0x2000, 4, Presence::Present, $now - 300, Review::Accepted);
+		$left                    = static fn (?array $active): InventoryPlan => InventoryReconciler::reconcile(pfs_fs(), [5 => pfs_report(['scratch-MDT0000', 'scratch-MDT0001', 'scratch-MDT0002'])], $full, $now, $active);
+		$gone                    = $left([3, 5]);
+		expect($gone->refused)->toBe([])
+			->and(count($gone->dropped))->toBe(3)
+			->and($gone->dropped)->not->toHaveKey('scratch-OST2000')
+			->and($left([3, 4, 5])->refused)->toBe([5 => 3])
+			->and($left(null)->refused)->toBe([5 => 3]);
+
 		// Below both limits nothing is ever removed.
 		unset($full['scratch-OST0009']);
 		expect(InventoryReconciler::reconcile(pfs_fs(), [5 => pfs_report(['scratch-MDT0000'])], $full, $now)->dropped)->toBe([]);

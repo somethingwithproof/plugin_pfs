@@ -42,7 +42,9 @@ namespace Somethingwithproof\Pfs;
  *     the space of all others. At a limit, a node's new targets take the
  *     place of targets that are missing and that nobody reviewed: its own at
  *     once, those of another node only after SPARE_AFTER seconds unseen, the
- *     longest unseen first. When new targets still do not fit, none of the
+ *     longest unseen first. Targets nobody reviewed whose node was deleted
+ *     or disabled are given up at once too, missing or not, because no read
+ *     will ever report them missing. When new targets still do not fit, none of the
  *     node's is stored and its health shows a partial read; rules 2 to 5
  *     still apply to the targets already known.
  *
@@ -62,8 +64,9 @@ final class InventoryReconciler {
 	 * @param array<int, ?NodeReport> $reads    node id => usable report, or null for a failed read
 	 * @param array<string, Target>   $existing target name => stored target of this filesystem
 	 * @param int                     $now      time of this run
+	 * @param ?list<int>              $active   ids of every enabled node, or null when not known
 	 */
-	public static function reconcile(Filesystem $filesystem, array $reads, array $existing, int $now = 0): InventoryPlan {
+	public static function reconcile(Filesystem $filesystem, array $reads, array $existing, int $now = 0, ?array $active = null): InventoryPlan {
 		$reporters = [];
 		$foreign   = [];
 		$refused   = [];
@@ -71,6 +74,7 @@ final class InventoryReconciler {
 		$dropped   = [];
 		$spare     = null;
 		$supplied  = null;
+		$orphan    = static fn (Target $t): bool => $active !== null && !in_array($t->sourceNodeId, $active, true);
 
 		foreach ($reads as $nodeId => $report) {
 			$known = [];
@@ -92,9 +96,9 @@ final class InventoryReconciler {
 			$overTotal = $total + count($new) - self::MAX_TARGETS;
 
 			if ($new !== [] && max($overNode, $overTotal) > 0) {
-				$spare ??= self::spare($reads, $existing);
+				$spare ??= self::spare($reads, $existing, $orphan);
 				$own     = array_filter($spare, static fn (Target $t): bool => $t->sourceNodeId === $nodeId);
-				$others  = array_filter($spare, static fn (Target $t): bool => $t->sourceNodeId !== $nodeId && $t->lastSeen < $now - self::SPARE_AFTER);
+				$others  = array_filter($spare, static fn (Target $t): bool => $t->sourceNodeId !== $nodeId && ($t->lastSeen < $now - self::SPARE_AFTER || $orphan($t)));
 
 				if ($overNode > count($own) || $overTotal > count($own) + count($others)) {
 					$refused[$nodeId] = count($new);
@@ -158,16 +162,17 @@ final class InventoryReconciler {
 	}
 
 	/**
-	 * Stored targets a full filesystem may give up: missing, never reviewed,
-	 * and not reported in this run.
+	 * Stored targets a full filesystem may give up: missing or without an
+	 * enabled node, never reviewed, and not reported in this run.
 	 *
 	 * @param array<int, ?NodeReport> $reads
 	 * @param array<string, Target>   $existing
+	 * @param \Closure(Target): bool  $orphan
 	 *
 	 * @return array<string, Target> longest unseen first
 	 */
-	private static function spare(array $reads, array $existing): array {
-		$spare = array_filter($existing, static fn (Target $t): bool => $t->presence === Presence::Missing && $t->review === Review::Proposed);
+	private static function spare(array $reads, array $existing, \Closure $orphan): array {
+		$spare = array_filter($existing, static fn (Target $t): bool => $t->review === Review::Proposed && ($t->presence === Presence::Missing || ($t->presence === Presence::Present && $orphan($t))));
 
 		foreach ($reads as $report) {
 			$spare = array_diff_key($spare, $report->targets ?? []);

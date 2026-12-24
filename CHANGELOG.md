@@ -30,7 +30,7 @@ Phase 1, Lustre observation. Not released: pilots on real filesystems, the exter
 ### Fixed
 
 - A failed `mmdf`, `mmpmon` or `mmlsfs` command now makes the Storage Scale read partial. Before, the answer looked complete and empty, so known targets were marked missing. Copy the new `node/pfs-read-gpfs.sh` to each Storage Scale node.
-- A filesystem now holds at most 10,000 targets, and one node supplies at most 5,000 of them. When a node reports more new targets than fit, none of them is added, its known targets still update, and the health page says why. At a limit, a node's new targets replace its own missing targets that nobody reviewed, and those of other nodes after a week. The list of targets awaiting review now has pages.
+- A filesystem now holds at most 10,000 targets, and one node supplies at most 5,000 of them. When a node reports more new targets than fit, none of them is added, its known targets still update, and the health page says why. At a limit, a node's new targets replace its own missing targets that nobody reviewed, and those of other nodes after a week, or at once when that node was deleted or disabled. The list of targets awaiting review now has pages.
 - Cacti's `remote_agent` hook now returns JSON for `pfs_inventory` and `pfs_health` on the local collector. Online collectors now read their local PFS tables even when Cacti defaults to the main database.
 - Health reports and Doctor now warn when missing target readings leave capacity unknown on an active filesystem. Unknown capacity does not count as measured imbalance.
 - The Throughput and Metadata Operations graphs now show a gap when any contributing counter is overdue, even if another node reported fresh capacity.

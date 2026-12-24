@@ -217,6 +217,22 @@ final class Reader {
 	}
 
 	/**
+	 * Ids of every enabled node on any poller, or null when they could not be
+	 * read, so a failed query never makes a node look deleted.
+	 *
+	 * @return ?list<int>
+	 */
+	private function activeNodes(): ?array {
+		try {
+			$nodes = $this->nodes->all(true);
+		} catch (\RuntimeException) {
+			return null;
+		}
+
+		return array_values(array_map(static fn (Node $n): int => $n->id, array_filter($nodes, static fn (Node $n): bool => $n->enabled())));
+	}
+
+	/**
 	 * @param list<Node>                $nodes  this filesystem's due nodes
 	 * @param array<int, NodeRead>      $reads
 	 * @param array<int, NodeHealth>    $health
@@ -259,7 +275,7 @@ final class Reader {
 		}
 
 		$existing = $this->targets->forFilesystem($filesystem->id);
-		$plan     = InventoryReconciler::reconcile($filesystem, $reports, $existing, $now);
+		$plan     = InventoryReconciler::reconcile($filesystem, $reports, $existing, $now, $this->activeNodes());
 		$previous = $this->observations->forFilesystem($filesystem->id);
 		$specs    = [];
 
@@ -274,7 +290,7 @@ final class Reader {
 		}
 
 		if ($plan->dropped !== []) {
-			Log::warning(sprintf('Filesystem %d: %d missing targets nobody reviewed make room for new ones', $filesystem->id, count($plan->dropped)));
+			Log::warning(sprintf('Filesystem %d: %d missing or orphaned targets nobody reviewed make room for new ones', $filesystem->id, count($plan->dropped)));
 		}
 
 		foreach ($records as $i => $record) {

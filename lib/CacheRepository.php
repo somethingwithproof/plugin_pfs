@@ -192,15 +192,16 @@ final class CacheRepository {
 
 	/**
 	 * Remove targets and their observations. The conditions are checked again
-	 * here, since an administrator may have reviewed a target meanwhile.
+	 * here, since an administrator may have reviewed a target or enabled its
+	 * node meanwhile.
 	 *
 	 * @param list<Target> $targets
 	 */
 	private function drop(array $targets): bool {
 		$ids  = array_map(static fn (Target $t): int => $t->id, $targets);
 		$in   = implode(', ', array_fill(0, count($ids), '?'));
-		$only = "t.id IN ($in) AND t.review = ? AND t.presence = ?";
-		$args = array_merge($ids, [Review::Proposed->value, Presence::Missing->value]);
+		$only = "t.id IN ($in) AND t.review = ? AND (t.presence = ? OR (t.presence = ? AND NOT EXISTS (SELECT 1 FROM plugin_pfs_node n WHERE n.id = t.source_node_id AND n.admin_state = ?)))";
+		$args = array_merge($ids, [Review::Proposed->value, Presence::Missing->value, Presence::Present->value, AdminState::Enabled->value]);
 
 		return db_execute_prepared("DELETE o FROM plugin_pfs_observation o INNER JOIN plugin_pfs_target t ON t.id = o.target_id WHERE $only", $args, true, $this->connection)
 			&& db_execute_prepared("DELETE t FROM plugin_pfs_target t WHERE $only", $args, true, $this->connection);
