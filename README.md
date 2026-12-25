@@ -63,6 +63,7 @@ Out of scope: any write, clear, reset, or tuning operation on a node or filesyst
 | Component | Target |
 |---|---|
 | Cacti | 1.2.31 or later, no core patches |
+| Database | MariaDB. MySQL needs a Cacti release newer than 1.2.31 |
 | PHP | 8.2 or later; `setup.php`, `poller_pfs.php`, and `cli/pfs.php` stay parseable on 8.0 so an unsupported runtime gets a refusal instead of a broken Cacti UI |
 | Lustre | Source and manuals checked at 2.17.0; fixture-tested |
 | GPFS, BeeGFS | IBM Storage Scale (GPFS) 5.x `mmpmon`/`mmdf` and BeeGFS 7.4 / 8.x read-only drivers implemented and fixture-tested |

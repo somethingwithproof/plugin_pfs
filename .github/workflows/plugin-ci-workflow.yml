@@ -68,7 +68,7 @@ jobs:
         done
 
   integration-test:
-    name: PHP ${{ matrix.php }} on Cacti ${{ matrix.cacti }}
+    name: PHP ${{ matrix.php }} on Cacti ${{ matrix.cacti }}${{ matrix.database == 'mysql' && ' with MySQL' || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -77,10 +77,16 @@ jobs:
       matrix:
         php: ['8.2', '8.3', '8.4', '8.5']
         cacti: ['release/1.2.31', '1.2.x']
+        database: ['mariadb']
+        include:
+          # Cacti 1.2.31 cannot commit on MySQL; the fix is on 1.2.x.
+          - php: '8.4'
+            cacti: '1.2.x'
+            database: 'mysql'
 
     services:
-      mariadb:
-        image: mariadb:11.8@sha256:6422478cb8e159f080fb1d8ccf65101e26fe51385787fde7d16c3b165a331f15
+      database:
+        image: ${{ matrix.database == 'mysql' && 'mysql:8.4@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378' || 'mariadb:11.8@sha256:6422478cb8e159f080fb1d8ccf65101e26fe51385787fde7d16c3b165a331f15' }}
         env:
           MYSQL_ROOT_PASSWORD: cactiroot
           MYSQL_DATABASE: cacti
@@ -89,7 +95,7 @@ jobs:
         ports:
           - 3306:3306
         options: >-
-          --health-cmd="mariadb-admin ping"
+          --health-cmd="mariadb-admin ping || mysqladmin ping"
           --health-interval=10s
           --health-timeout=5s
           --health-retries=3

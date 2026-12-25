@@ -1,4 +1,4 @@
-<!-- Source: README.md; SHA256: e88d6875d113220a91cfc0a9d230c829a78477b17e6aa7e44dda38c9591c86ad -->
+<!-- Source: README.md; SHA256: 7c15f1e71c6819c75806656d0590d10364f4960c0b9749a7402c6f4a05125026 -->
 
 <!-- translations:start -->
 [English](../../../README.md) | [简体中文](../zh-CN/README.md) | [हिन्दी](../hi-IN/README.md) | [Español (España)](../es-ES/README.md) | [Español (Latinoamérica)](../es-419/README.md) | [العربية (السعودية)](../ar-SA/README.md) | [Afrikaans](../af-ZA/README.md) | [አማርኛ](../am-ET/README.md) | [العربية (مصر)](../ar-EG/README.md) | [العربية (المغرب)](../ar-MA/README.md) | [Български](../bg-BG/README.md) | [বাংলা](../bn-BD/README.md) | [Bosanski](../bs-BA/README.md) | [Deutsch](../de-DE/README.md) | [Ελληνικά](../el-GR/README.md) | [فارسی](../fa-IR/README.md) | [Filipino](../fil-PH/README.md) | [Français](../fr-FR/README.md) | [Français (Maroc)](../fr-MA/README.md) | [Français (Sénégal)](../fr-SN/README.md) | [Hausa](../ha-NG/README.md) | [עברית](../he-IL/README.md) | [Hrvatski](../hr-HR/README.md) | [Bahasa Indonesia](../id-ID/README.md) | [Igbo](../ig-NG/README.md) | [Italiano](../it-IT/README.md) | [日本語](../ja-JP/README.md) | [ქართული](../ka-GE/README.md) | [한국어](README.md) | [Latviešu](../lv-LV/README.md) | [Malagasy](../mg-MG/README.md) | [मराठी](../mr-IN/README.md) | [Bahasa Melayu](../ms-MY/README.md) | [Nederlands](../nl-NL/README.md) | [Polski](../pl-PL/README.md) | [Português (Brasil)](../pt-BR/README.md) | [Português (Portugal)](../pt-PT/README.md) | [Русский](../ru-RU/README.md) | [Kinyarwanda](../rw-RW/README.md) | [Soomaali](../so-SO/README.md) | [Српски](../sr-RS/README.md) | [Svenska](../sv-SE/README.md) | [Kiswahili](../sw-KE/README.md) | [தமிழ்](../ta-IN/README.md) | [తెలుగు](../te-IN/README.md) | [ไทย](../th-TH/README.md) | [Türkçe](../tr-TR/README.md) | [Українська](../uk-UA/README.md) | [اردو](../ur-PK/README.md) | [Tiếng Việt](../vi-VN/README.md) | [isiXhosa](../xh-ZA/README.md) | [Yorùbá](../yo-NG/README.md) | [繁體中文](../zh-TW/README.md) | [isiZulu](../zu-ZA/README.md)
@@ -55,6 +55,7 @@ Cacti는 호스트를 그래프로 시각화하고 Thold로 임계값을 감시�
 | 구성 요소 | 목표 |
 |---|---|
 | Cacti | 1.2.31 이상, 코어 패치 불필요 |
+| 데이터베이스 | MariaDB. MySQL에는 1.2.31보다 최신인 Cacti 릴리스가 필요함 |
 | PHP | 8.2 이상. 지원되지 않는 런타임에서 Cacti UI가 깨지는 대신 명확한 거부 메시지를 표시하도록 `setup.php`, `poller_pfs.php`, `cli/pfs.php`는 8.0에서도 파싱 가능하게 유지됩니다 |
 | Lustre | 2.17.0 기준 소스 및 매뉴얼 확인, 픽스처 테스트됨 |
 | GPFS, BeeGFS | IBM Storage Scale(GPFS) 5.x `mmpmon`/`mmdf` 및 BeeGFS 7.4 / 8.x 읽기 전용 드라이버 구현 및 픽스처 테스트됨 |
