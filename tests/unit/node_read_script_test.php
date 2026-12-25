@@ -188,6 +188,14 @@ it('runs the GPFS node wrapper against mock read-only binaries and parses with G
 	expect($some->partial)->toBeTrue()
 		->and(array_keys($some->targets))->toEqualCanonicalizing(['gpfs01-MDT0000', 'gpfs01-OST0000']);
 
+	// Output cut at the limit is marked even when a failure's marker was in
+	// it: its last row may hold half a number.
+	$s->file('bin/mmdf-one', "#!/bin/sh\n[ \"\$1\" != gpfs02 ] || exit 1\n$mmdf \"\$@\"\ni=0\nwhile [ \$i -lt 1800 ]; do i=\$((i + 1)); echo \"mmdf:poolTotal:0:1:::pool\$i:900000000:100000000\"; done\n", 0755);
+	$cut = pfs_run_script($s->file('pfs-read-gpfs-cut.sh', $two, 0700))->stdout;
+	expect($cut)->toContain("\n!! truncated\n")
+		->and((new GpfsBackend())->parse($cut)->partial)->toBeTrue()
+		->and((new GpfsBackend())->parse($cut)->targets)->toBe([]);
+
 	// Refuses arguments and ignores SSH_ORIGINAL_COMMAND.
 	expect(pfs_run_script($wrapper, ['reset'])->exitCode)->toBe(64)
 		->and(pfs_run_script($wrapper, [], ['PATH' => '/usr/bin:/bin', 'SSH_ORIGINAL_COMMAND' => 'id'])->stdout)->toStartWith("#pfs-gpfs 1\n")

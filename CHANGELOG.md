@@ -29,6 +29,7 @@ Phase 1, Lustre observation. Not released: pilots on real filesystems, the exter
 
 ### Fixed
 
+- `node/pfs-read-gpfs.sh` marks `mmdf` output as cut when it passes the size limit and one filesystem also failed. Before, a half-read last row could be stored as a capacity. Copy the new script to each Storage Scale node.
 - A deadlock or a lost connection no longer leaves part of a collection run stored on MariaDB 10.6, and no longer loses the next write.
 - The reader stores its results on MySQL. It asked the server a question only MariaDB answers, took the refusal for a lost transaction, and discarded every filesystem's results. Cacti 1.2.31 cannot commit a transaction on MySQL, so MySQL needs a later Cacti release.
 - A failed `mmdf`, `mmpmon` or `mmlsfs` command now makes the Storage Scale read partial. Before, the answer looked complete and empty, so known targets were marked missing. Copy the new `node/pfs-read-gpfs.sh` to each Storage Scale node.
