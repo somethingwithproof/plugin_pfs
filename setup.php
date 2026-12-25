@@ -621,11 +621,18 @@ function pfs_reader_with(int $pollerId, \Somethingwithproof\Pfs\NodeSources $sou
 function pfs_in_maintenance(int $host_id): ?bool {
 	global $config;
 
-	if ($host_id <= 0 || !function_exists('api_plugin_is_enabled') || !api_plugin_is_enabled('maint') || !is_file($config['base_path'] . '/plugins/maint/functions.php')) {
+	if ($host_id <= 0 || !function_exists('api_plugin_is_enabled') || !api_plugin_is_enabled('maint')) {
 		return null;
 	}
 
-	include_once($config['base_path'] . '/plugins/maint/functions.php');
+	// Maint 2 moved its functions to includes/.
+	foreach (['/plugins/maint/includes/functions.php', '/plugins/maint/functions.php'] as $file) {
+		if (is_file($config['base_path'] . $file)) {
+			include_once($config['base_path'] . $file);
+
+			break;
+		}
+	}
 
 	return function_exists('plugin_maint_check_cacti_host') ? (bool) plugin_maint_check_cacti_host($host_id) : null;
 }

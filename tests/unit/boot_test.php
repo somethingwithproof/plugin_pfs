@@ -61,3 +61,31 @@ it('logs under the PFS tag at the right verbosity', function () {
 		['message' => 'ERROR: e', 'environ' => 'PFS', 'level' => ''],
 	]);
 });
+
+it('asks Maint about a device, wherever that release keeps its functions', function (string $file, string $expected) {
+	$base = sys_get_temp_dir() . '/pfs-maint-' . bin2hex(random_bytes(6));
+	$path = $base . '/plugins/maint/' . $file;
+	mkdir(dirname($path), 0700, true);
+
+	if ($file !== '') {
+		file_put_contents($path, '<?php function plugin_maint_check_cacti_host($id) { return $id === 7; }');
+	}
+
+	// Its own process, so the Cacti function defined here stays out of the other tests.
+	$code = 'function api_plugin_is_enabled($name) { return $name === "maint"; }'
+		. 'require ' . var_export(dirname(__DIR__) . '/bootstrap-unit.php', true) . ';'
+		. '$GLOBALS["config"]["base_path"] = ' . var_export($base, true) . ';'
+		. 'echo json_encode([pfs_in_maintenance(7), pfs_in_maintenance(8)]);';
+
+	try {
+		expect(shell_exec(escapeshellarg(PHP_BINARY) . ' -d display_errors=stderr -r ' . escapeshellarg($code)))->toBe($expected);
+	} finally {
+		foreach ([$path, dirname($path), $base . '/plugins/maint', $base . '/plugins', $base] as $entry) {
+			is_dir($entry) ? rmdir($entry) : (is_file($entry) && unlink($entry));
+		}
+	}
+})->with([
+	'Maint 1'      => ['functions.php', '[true,false]'],
+	'Maint 2'      => ['includes/functions.php', '[true,false]'],
+	'no functions' => ['', '[null,null]'],
+]);
