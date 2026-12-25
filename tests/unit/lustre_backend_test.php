@@ -70,6 +70,26 @@ it('reads capacity, flags, counters, and recovery from an OSS', function () {
 		->and($ost1->recovery)->toBe('RECOVERING');
 });
 
+it('reads each status flag of an OST, and shows the worst when several are set', function (array $set, Condition $expected) {
+	$answer = pfs_fixture('oss-2.15.txt');
+
+	foreach ($set as $flag) {
+		$section = "== obdfilter/scratch-OST0000/$flag\n";
+		$answer  = str_replace($section . '0', $section . '1', $answer, $count);
+		expect($count)->toBe(1);
+	}
+
+	expect((new LustreBackend())->parse($answer)->targets['scratch-OST0000']->condition)->toBe($expected);
+})->with([
+	'none'                     => [[], Condition::InService],
+	'read-only'                => [['readonly'], Condition::ReadOnly],
+	'degraded'                 => [['degraded'], Condition::Degraded],
+	'no new objects'           => [['no_create'], Condition::NoCreate],
+	'no objects made ahead'    => [['no_precreate'], Condition::NoCreate],
+	'degraded and no-create'   => [['degraded', 'no_create'], Condition::Degraded],
+	'read-only and all others' => [['readonly', 'degraded', 'no_create', 'no_precreate'], Condition::ReadOnly],
+]);
+
 it('reads MDT operations and leaves unprinted ones unknown', function () {
 	$report = (new LustreBackend())->parse(pfs_fixture('mds-2.17.txt'));
 	$mdt    = $report->targets['scratch-MDT0000'];
