@@ -81,7 +81,7 @@ final class TransactionStateRepository {
 			return true;
 		}
 
-		Log::warning('A write failed and its transaction is rolled back: ' . db_error());
+		Log::warning(sprintf('A write failed and its transaction is rolled back: %s, in %s ...', db_error(), substr((string) preg_replace('/\s+/', ' ', $sql), 0, 60)));
 
 		return false;
 	}
@@ -101,7 +101,8 @@ final class TransactionStateRepository {
 		}
 
 		try {
-			return ($connection === false ? db_commit_transaction() : $connection->commit()) === true;
+			// Later releases follow a replaced connection, which PDO cannot.
+			return ($connection === false || function_exists('db_current_connection') ? db_commit_transaction($connection) : $connection->commit()) === true;
 		} catch (\PDOException) {
 			return false;
 		}

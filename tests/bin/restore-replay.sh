@@ -35,6 +35,7 @@ DUMP=$(command -v mariadb-dump || command -v mysqldump)
 CLIENT=$(command -v mariadb || command -v mysql)
 SCRATCH=$(mktemp -d) || exit 2
 trap 'find "$SCRATCH" -delete' EXIT
+trap 'exit 1' HUP INT TERM
 ROOT=$(pwd -P)
 export PFS_RESTORE_STATE="$SCRATCH/state.json"
 fail=0
@@ -51,7 +52,7 @@ settle() {
 		busy=0
 		for f in /proc/[0-9]*/cmdline; do
 			case $(tr '\0' ' ' < "$f" 2>/dev/null) in
-				*"$ROOT"/*poller_*.php* | *"$ROOT"/cmd.php* | *"$ROOT"/script_server.php*) busy=1 ;;
+				*" $ROOT"/*poller_*.php* | *" $ROOT"/cmd.php* | *" $ROOT"/script_server.php*) busy=1 ;;
 			esac
 		done
 		[ "$busy" -eq 0 ] && return 0
@@ -71,8 +72,8 @@ poll
 flow snapshot
 
 echo "== backup"
-"$DUMP" --defaults-file="$PFS_TEST_MYSQL_DEFAULTS" --single-transaction --routines "$DB" > "$SCRATCH/cacti.sql" || fail=1
-tar -C rra -cf "$SCRATCH/rra.tar" . || fail=1
+"$DUMP" --defaults-file="$PFS_TEST_MYSQL_DEFAULTS" --single-transaction --routines "$DB" > "$SCRATCH/cacti.sql" || { echo "FAIL the database backup failed"; exit 1; }
+tar -C rra -cf "$SCRATCH/rra.tar" . || { echo "FAIL the RRD backup failed"; exit 1; }
 
 flow drift
 poll
