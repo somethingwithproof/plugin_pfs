@@ -40,6 +40,7 @@ use Somethingwithproof\Pfs\ReadError;
 use Somethingwithproof\Pfs\ReaderRepository;
 use Somethingwithproof\Pfs\Review;
 use Somethingwithproof\Pfs\Target;
+use Somethingwithproof\Pfs\TargetFlags;
 use Somethingwithproof\Pfs\TargetId;
 use Somethingwithproof\Pfs\TargetRepository;
 use Somethingwithproof\Pfs\TargetsPage;
@@ -68,6 +69,19 @@ it('shows an administrator only filesystems on devices Cacti allows, plus unmapp
 	expect($admin)->toBe(['allowed', 'unmapped'])
 		->and($viewer)->toBe(['allowed']);
 });
+
+it('shows every status flag of a target, the worst first', function (Condition $condition, ?TargetFlags $flags, string $expected) {
+	$target = new Target(7, 1, TargetId::parse('scratch-OST0001') ?? throw new LogicException(), Review::Accepted, Presence::Present, $condition, null, 3, 100, 9900, $flags);
+	$row    = pfs_targets_page(new FixedClock(10000))->row($target, [], new Filesystem(1, 'scratch', 'lustre', 1, 300, AdminState::Enabled), []);
+
+	expect($row[3])->toBe($expected);
+})->with([
+	'all set'           => [Condition::ReadOnly, new TargetFlags(true, true, true), 'read_only, degraded, no_create'],
+	'two set'           => [Condition::Degraded, new TargetFlags(true, true, false), 'degraded, no_create'],
+	'one set'           => [Condition::NoCreate, new TargetFlags(false, true, null), 'no_create'],
+	'none set'          => [Condition::InService, new TargetFlags(false, false, false), 'in_service'],
+	'nothing reported'  => [Condition::Degraded, null, 'degraded'],
+]);
 
 it('shows a present target with unknown values as unknown, not zero', function () {
 	$clock  = new FixedClock(10000);

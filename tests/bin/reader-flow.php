@@ -115,6 +115,7 @@ $source->answer($ids['oss09'], $oss);
 $result['run1']         = flow_run($clock, $source);
 $result['run1_reads']   = array_map(function ($id) use ($ids) { return array_search($id, $ids, true); }, $result['run1']['reads']);
 $result['targets1']     = flow_targets();
+$result['flags1']       = array_column(db_fetch_assoc('SELECT name, condition_flags FROM plugin_pfs_target ORDER BY name'), 'condition_flags', 'name');
 $result['values1']      = (int) db_fetch_cell('SELECT COUNT(*) FROM plugin_pfs_observation');
 $result['unknown1']     = flow_value('scratch-OST0001', 'write_ops');
 $result['zero1']        = flow_value('scratch-OST0001', 'kbytes_avail');
@@ -134,6 +135,8 @@ if ($argument === 'outage') {
 		flow_run($clock, $source);
 		$result['outage'][] = SummaryScript::format($summaries->find($fs), 300, $clock);
 	}
+
+	$result['missing'] = db_fetch_row("SELECT presence, condition_state, condition_flags FROM plugin_pfs_target WHERE name = 'scratch-OST0001'");
 
 	$clock->advance(300);
 	$source->answer($ids['oss01'], $oss);
@@ -163,6 +166,7 @@ $clock->advance(300);
 $source->answer($ids['oss01'], $oss);
 $result['run4']     = flow_run($clock, $source);
 $result['targets4'] = flow_targets();
+$result['flags4']   = db_fetch_cell("SELECT condition_flags FROM plugin_pfs_target WHERE name = 'scratch-OST0001'");
 $result['free4']    = flow_value('scratch-OST0001', 'kbytes_free');
 
 // 5. Every node answers and none reports OST0001: the conflict ends as

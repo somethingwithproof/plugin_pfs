@@ -146,12 +146,26 @@ final class TargetsPage {
 			$target->name(),
 			$target->review->value,
 			$target->presence->value,
-			$target->condition->value,
+			self::conditions($target),
 			$target->recovery ?? '-',
 			$this->freshness->evaluate($newest, $filesystem->interval)->value,
 			$known . ' / ' . count($values),
 			$names[$target->sourceNodeId] ?? '-',
 			Format::age($target->lastSeen, $this->clock->now()),
 		];
+	}
+
+	/**
+	 * The condition, then every further status flag that is set.
+	 *
+	 * @param Target $target
+	 *
+	 * @return string
+	 */
+	private static function conditions(Target $target): string {
+		$flags = array_keys($target->flags?->all() ?? [], true, true);
+		$main  = $target->condition === Condition::ReadOnly ? 'readonly' : $target->condition->value;
+
+		return implode(', ', [$target->condition->value, ...array_values(array_diff($flags, [$main]))]);
 	}
 }

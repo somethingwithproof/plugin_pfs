@@ -648,7 +648,7 @@ it('retries a migration when its version could not be saved', function () {
 	}
 });
 
-it('migrates Schema from version 3 (main) to version 4 cleanly and idempotently in unit tests', function () {
+it('migrates Schema from version 3 to the current version cleanly and idempotently in unit tests', function () {
 	try {
 		$schema = new Schema(false);
 
@@ -669,13 +669,12 @@ it('migrates Schema from version 3 (main) to version 4 cleanly and idempotently 
 			->and($schema->recordedPluginVersion())->toBe('0.1.0')
 			->and($schema->hooksRegistered())->toBeTrue();
 
-		// Verify schema version was advanced to 4.
+		// Verify each migration recorded its version.
 		$versionUpdates = array_values(array_filter($GLOBALS['__pfs_db_exec'], static fn (array $q): bool => str_contains($q['sql'], 'REPLACE INTO settings')));
-		expect($versionUpdates)->toHaveCount(1)
-			->and($versionUpdates[0]['params'])->toBe(['pfs_schema_version', '4']);
+		expect(array_column($versionUpdates, 'params'))->toBe([['pfs_schema_version', '4'], ['pfs_schema_version', '5']]);
 
-		// Re-running migrate at version 4 is a no-op (idempotent).
-		$GLOBALS['__pfs_db_rows']['FROM settings'] = [['value' => '4']];
+		// Re-running migrate at the current version is a no-op (idempotent).
+		$GLOBALS['__pfs_db_rows']['FROM settings'] = [['value' => '5']];
 		$GLOBALS['__pfs_db_exec'] = [];
 		expect($schema->isCurrent())->toBeTrue()
 			->and($schema->migrate())->toBeTrue()

@@ -419,6 +419,7 @@ final class LustreBackend implements Backend {
 				$target['absent'],
 				$target['recovery_duration_s'],
 				$target['evicted_clients'],
+				TargetFlags::fromLustre($target['flags']),
 			);
 		}
 

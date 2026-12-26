@@ -26,6 +26,7 @@ use Somethingwithproof\Pfs\ReadError;
 use Somethingwithproof\Pfs\Review;
 use Somethingwithproof\Pfs\SummaryCalculator;
 use Somethingwithproof\Pfs\SummaryTarget;
+use Somethingwithproof\Pfs\TargetFlags;
 use Somethingwithproof\Pfs\TargetType;
 use Somethingwithproof\Pfs\ValueKind;
 use Somethingwithproof\Pfs\ValueSpec;
@@ -89,6 +90,36 @@ it('reads each status flag of an OST, and shows the worst when several are set',
 	'degraded and no-create'   => [['degraded', 'no_create'], Condition::Degraded],
 	'read-only and all others' => [['readonly', 'degraded', 'no_create', 'no_precreate'], Condition::ReadOnly],
 ]);
+
+it('keeps every status flag an OST reports, and which ones it did not report', function () {
+	$answer = pfs_fixture('oss-2.15.txt');
+
+	foreach (['readonly', 'degraded', 'no_create'] as $flag) {
+		$answer = str_replace("== obdfilter/scratch-OST0000/$flag\n0", "== obdfilter/scratch-OST0000/$flag\n1", $answer);
+	}
+
+	$all = (new LustreBackend())->parse($answer)->targets['scratch-OST0000'];
+
+	expect($all->condition)->toBe(Condition::ReadOnly)
+		->and($all->flags?->all())->toBe(['degraded' => true, 'no_create' => true, 'readonly' => true]);
+
+	// Lustre 2.15 has no readonly parameter and calls no_create no_precreate.
+	expect(TargetFlags::fromLustre(['degraded' => 1, 'no_precreate' => 1])->all())->toBe(['degraded' => true, 'no_create' => true, 'readonly' => null])
+		->and(TargetFlags::fromLustre(['no_create' => 0, 'no_precreate' => 1])->noCreate)->toBeTrue()
+		->and(TargetFlags::fromLustre(['no_create' => 0])->all())->toBe(['degraded' => null, 'no_create' => false, 'readonly' => null])
+		->and((new LustreBackend())->parse(pfs_fixture('mds-2.17.txt'))->targets['scratch-MDT0000']->flags?->all())->toBe(['degraded' => null, 'no_create' => null, 'readonly' => null]);
+});
+
+it('stores status flags so that clear and unknown stay apart', function () {
+	$flags = new TargetFlags(degraded: true, noCreate: false);
+
+	expect($flags->stored())->toBe('degraded=1,no_create=0')
+		->and(TargetFlags::parse($flags->stored()))->toEqual($flags)
+		->and(strlen((new TargetFlags(true, true, true))->stored()))->toBeLessThanOrEqual(64)
+		->and((new TargetFlags())->stored())->toBe('')
+		->and(TargetFlags::parse(''))->toBeNull()
+		->and(TargetFlags::parse('<b>=1,degraded=2,readonly'))->toBeNull();
+});
 
 it('reads MDT operations and leaves unprinted ones unknown', function () {
 	$report = (new LustreBackend())->parse(pfs_fixture('mds-2.17.txt'));

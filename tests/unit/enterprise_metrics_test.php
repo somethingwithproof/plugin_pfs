@@ -329,9 +329,9 @@ describe('Enterprise backend parsers', function () {
 describe('Optimized hot-path invariants', function () {
 	it('breaks ties deterministically in TopKTracker and RollupPolicy and streams BatchUpserter identically', function () {
 		$details = [
-			['name' => 'exa-OST0003', 'type' => 'ost', 'presence' => 'present', 'condition' => 'in_service', 'fill_pct' => 90.0, 'inode_pct' => 10.0, 'headroom_pct' => 10.0, 'kbytes_avail' => 100.0, 'status_flags' => []],
-			['name' => 'exa-OST0001', 'type' => 'ost', 'presence' => 'present', 'condition' => 'in_service', 'fill_pct' => 90.0, 'inode_pct' => 10.0, 'headroom_pct' => 10.0, 'kbytes_avail' => 100.0, 'status_flags' => []],
-			['name' => 'exa-OST0002', 'type' => 'ost', 'presence' => 'present', 'condition' => 'in_service', 'fill_pct' => 90.0, 'inode_pct' => 10.0, 'headroom_pct' => 10.0, 'kbytes_avail' => 100.0, 'status_flags' => []],
+			['name' => 'exa-OST0003', 'type' => 'ost', 'presence' => 'present', 'condition' => 'in_service', 'fill_pct' => 90.0, 'inode_pct' => 10.0, 'headroom_pct' => 10.0, 'kbytes_avail' => 100.0, 'status_flags' => [], 'unknown_flags' => []],
+			['name' => 'exa-OST0001', 'type' => 'ost', 'presence' => 'present', 'condition' => 'in_service', 'fill_pct' => 90.0, 'inode_pct' => 10.0, 'headroom_pct' => 10.0, 'kbytes_avail' => 100.0, 'status_flags' => [], 'unknown_flags' => []],
+			['name' => 'exa-OST0002', 'type' => 'ost', 'presence' => 'present', 'condition' => 'in_service', 'fill_pct' => 90.0, 'inode_pct' => 10.0, 'headroom_pct' => 10.0, 'kbytes_avail' => 100.0, 'status_flags' => [], 'unknown_flags' => []],
 		];
 
 		$top = TopKTracker::topSkewedTargets($details, 50.0, 2);

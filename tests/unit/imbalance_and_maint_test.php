@@ -34,6 +34,7 @@ use Somethingwithproof\Pfs\ReaderRepository;
 use Somethingwithproof\Pfs\Review;
 use Somethingwithproof\Pfs\Settings;
 use Somethingwithproof\Pfs\SummaryTarget;
+use Somethingwithproof\Pfs\TargetFlags;
 use Somethingwithproof\Pfs\TargetId;
 
 function imb_target(
@@ -47,6 +48,7 @@ function imb_target(
 	Presence $presence = Presence::Present,
 	Condition $condition = Condition::InService,
 	Review $review = Review::Accepted,
+	?TargetFlags $flags = null,
 ): SummaryTarget {
 	$id = TargetId::parse($name) ?? throw new LogicException('Bad target name: ' . $name);
 
@@ -56,7 +58,7 @@ function imb_target(
 		'kbytes_avail' => new Observation(1, 'kbytes_avail', $availKb, $at, $at, 1, 300),
 		'files_total'  => new Observation(1, 'files_total', $filesTotal, $at, $at, 1, 300),
 		'files_free'   => new Observation(1, 'files_free', $filesFree, $at, $at, 1, 300),
-	]);
+	], $flags);
 }
 
 it('computes uniform OST fill ratios, zero imbalance index, and exact headroom', function () {
@@ -113,6 +115,23 @@ it('detects skewed OSTs, status flags, and critical severity', function () {
 		->and($flagsByName['scratch-OST0003'])->toBe(['degraded'])
 		->and($flagsByName['scratch-OST0004'])->toBe(['no_create'])
 		->and($flagsByName)->not->toHaveKey('scratch-OST0005');
+});
+
+it('publishes every status flag that is set, and lists the ones the source did not report', function () {
+	$result = ImbalanceAnalyzer::analyze([
+		imb_target('scratch-OST0000', 1000.0, 0.0, 0.0, 1000.0, 0.0, condition: Condition::ReadOnly, flags: new TargetFlags(true, true, true)),
+		imb_target('scratch-OST0001', 1000.0, 500.0, 500.0, condition: Condition::Degraded, flags: new TargetFlags(degraded: true, noCreate: false)),
+		imb_target('scratch-OST0002', 1000.0, 500.0, 500.0, flags: new TargetFlags(false, false, false)),
+		imb_target('scratch-OST0003', 1000.0, 500.0, 500.0, condition: Condition::Degraded),
+	], 300);
+
+	$unread = ImbalanceAnalyzer::analyze([new SummaryTarget(TargetId::parse('scratch-OST0004'), Review::Accepted, Presence::Present, Condition::Unknown, [])], 300);
+
+	expect(array_column($result['targets'], 'status_flags'))->toBe([['degraded', 'no_create', 'readonly', 'out_of_space', 'out_of_inodes'], ['degraded'], [], ['degraded']])
+		->and(array_column($result['targets'], 'unknown_flags'))->toBe([[], ['readonly'], [], ['no_create', 'readonly']])
+		->and(array_column($result['top_skewed_targets'], 'unknown_flags', 'name')['scratch-OST0001'])->toBe(['readonly'])
+		->and($unread['targets'][0]['status_flags'])->toBe([])
+		->and($unread['targets'][0]['unknown_flags'])->toBe(['degraded', 'no_create', 'readonly', 'out_of_space', 'out_of_inodes']);
 });
 
 it('distinguishes rounded 100% fill from exhausted blocks and inodes', function () {

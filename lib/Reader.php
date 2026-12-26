@@ -339,15 +339,16 @@ final class Reader {
 		$targets = [];
 
 		foreach ($existing as $name => $target) {
-			$targets[$name] = new SummaryTarget($target->targetId, $target->review, $target->presence, $target->condition, $previous[$target->id] ?? []);
+			$targets[$name] = new SummaryTarget($target->targetId, $target->review, $target->presence, $target->condition, $previous[$target->id] ?? [], $target->flags);
 		}
 
 		foreach ($updates as $update) {
 			$name      = $update->id->name();
 			$before    = $targets[$name] ?? null;
 			$condition = $update->report->condition ?? ($update->presence === Presence::Missing ? ($before->condition ?? Condition::Unknown) : Condition::Unknown);
+			$flags     = $update->report === null && $update->presence === Presence::Missing ? $before?->flags : $update->report?->flags;
 
-			$targets[$name] = new SummaryTarget($update->id, $update->existing->review ?? Review::Proposed, $update->presence, $condition, $before->values ?? []);
+			$targets[$name] = new SummaryTarget($update->id, $update->existing->review ?? Review::Proposed, $update->presence, $condition, $before->values ?? [], $flags);
 		}
 
 		foreach ($writes as $write) {
@@ -363,7 +364,7 @@ final class Reader {
 				$values[$observation->metric] = $observation;
 			}
 
-			$targets[$name] = new SummaryTarget($targets[$name]->id, $targets[$name]->review, $targets[$name]->presence, $targets[$name]->condition, $values);
+			$targets[$name] = new SummaryTarget($targets[$name]->id, $targets[$name]->review, $targets[$name]->presence, $targets[$name]->condition, $values, $targets[$name]->flags);
 		}
 
 		return array_values($targets);

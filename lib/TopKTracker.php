@@ -54,15 +54,15 @@ final class TopKTracker {
 	 * Select the Top-K hottest or most-skewed storage targets using O(K)
 	 * working memory.
 	 *
-	 * @param iterable<array{name: string, type: string, presence: string, condition: string, fill_pct: ?float, inode_pct: ?float, headroom_pct: ?float, kbytes_avail: ?float, status_flags: list<string>}> $targetDetails
+	 * @param iterable<array{name: string, type: string, presence: string, condition: string, fill_pct: ?float, inode_pct: ?float, headroom_pct: ?float, kbytes_avail: ?float, status_flags: list<string>, unknown_flags: list<string>}> $targetDetails
 	 * @param ?float $meanFillPct
 	 * @param int    $k
 	 *
-	 * @return list<array{name: string, type: string, fill_pct: float, skew_delta_pct: ?float, headroom_pct: ?float, status_flags: list<string>}>
+	 * @return list<array{name: string, type: string, fill_pct: float, skew_delta_pct: ?float, headroom_pct: ?float, status_flags: list<string>, unknown_flags: list<string>}>
 	 */
 	public static function topSkewedTargets(iterable $targetDetails, ?float $meanFillPct, int $k = self::DEFAULT_K): array {
 		$limit = self::clampK($k);
-		/** @var list<array{0: float, 1: float, 2: string, 3: array{name: string, type: string, fill_pct: float, skew_delta_pct: ?float, headroom_pct: ?float, status_flags: list<string>}}> $heap */
+		/** @var list<array{0: float, 1: float, 2: string, 3: array{name: string, type: string, fill_pct: float, skew_delta_pct: ?float, headroom_pct: ?float, status_flags: list<string>, unknown_flags: list<string>}}> $heap */
 		$heap = [];
 		$size = 0;
 
@@ -89,6 +89,7 @@ final class TopKTracker {
 				'skew_delta_pct' => $skewDelta,
 				'headroom_pct'   => $detail['headroom_pct'],
 				'status_flags'   => $detail['status_flags'],
+				'unknown_flags'  => $detail['unknown_flags'],
 			];
 
 			self::heapPush($heap, $size, $limit, [$score, $fill, $name, $entry]);

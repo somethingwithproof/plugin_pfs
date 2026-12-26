@@ -65,8 +65,8 @@ final class ImbalanceAnalyzer {
 	 *   mdt_fill_max_pct: ?float,
 	 *   mdt_inode_max_pct: ?float,
 	 *   mdt_headroom_min_pct: ?float,
-	 *   top_skewed_targets: list<array{name: string, type: string, fill_pct: float, skew_delta_pct: ?float, headroom_pct: ?float, status_flags: list<string>}>,
-	 *   targets: list<array{name: string, type: string, presence: string, condition: string, fill_pct: ?float, inode_pct: ?float, headroom_pct: ?float, kbytes_avail: ?float, status_flags: list<string>}>
+	 *   top_skewed_targets: list<array{name: string, type: string, fill_pct: float, skew_delta_pct: ?float, headroom_pct: ?float, status_flags: list<string>, unknown_flags: list<string>}>,
+	 *   targets: list<array{name: string, type: string, presence: string, condition: string, fill_pct: ?float, inode_pct: ?float, headroom_pct: ?float, kbytes_avail: ?float, status_flags: list<string>, unknown_flags: list<string>}>
 	 * }
 	 */
 	public static function analyze(array $targets, int $interval, int $topK = TopKTracker::DEFAULT_K, ?int $now = null): array {
@@ -154,7 +154,8 @@ final class ImbalanceAnalyzer {
 				'inode_pct'    => $inodePct,
 				'headroom_pct' => $headroom,
 				'kbytes_avail' => $availKb,
-				'status_flags' => $flags,
+				'status_flags' => $flags['set'],
+				'unknown_flags' => $flags['unknown'],
 			];
 
 			if (!$isOst && $inodePct !== null && ($mdtInodeMax === null || $inodePct > $mdtInodeMax)) {
@@ -255,36 +256,25 @@ final class ImbalanceAnalyzer {
 	}
 
 	/**
-	 * Target status flags (REQ-CAP-005). The displayed percentages round up
-	 * to 100 even when blocks or inodes remain.
+	 * Target status flags (REQ-CAP-005), split into those set and those the
+	 * source did not report. A flag in neither list is clear. Space and
+	 * inodes come from the counts: the displayed percentages round up to 100
+	 * even when blocks or inodes remain.
 	 *
 	 * @param SummaryTarget $target
 	 * @param ?float        $availKb
 	 * @param ?float        $filesFree
 	 *
-	 * @return list<string>
+	 * @return array{set: list<string>, unknown: list<string>}
 	 */
 	private static function statusFlags(SummaryTarget $target, ?float $availKb, ?float $filesFree): array {
-		$flags     = [];
-		$condition = $target->condition;
+		$full  = $target->presence === Presence::Present && $target->condition === Condition::OutOfSpace;
+		$flags = ($target->flags ?? TargetFlags::fromCondition($target->condition))->all() + [
+			'out_of_space'  => $full ? true : ($availKb === null ? null : $availKb === 0.0),
+			'out_of_inodes' => $filesFree === null ? null : $filesFree === 0.0,
+		];
 
-		if ($condition === Condition::Degraded) {
-			$flags[] = 'degraded';
-		} elseif ($condition === Condition::NoCreate) {
-			$flags[] = 'no_create';
-		} elseif ($condition === Condition::ReadOnly) {
-			$flags[] = 'readonly';
-		}
-
-		if ($availKb === 0.0 || ($target->presence === Presence::Present && $condition === Condition::OutOfSpace)) {
-			$flags[] = 'out_of_space';
-		}
-
-		if ($filesFree === 0.0) {
-			$flags[] = 'out_of_inodes';
-		}
-
-		return $flags;
+		return ['set' => array_keys($flags, true, true), 'unknown' => array_keys($flags, null, true)];
 	}
 
 	/**

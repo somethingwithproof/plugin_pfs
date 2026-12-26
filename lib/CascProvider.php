@@ -654,7 +654,7 @@ final class CascProvider {
 			$sumTargets = [];
 
 			foreach ($fsTargets as $target) {
-				$sumTargets[] = new SummaryTarget($target->targetId, $target->review, $target->presence, $target->condition, $fsObs[$target->id] ?? []);
+				$sumTargets[] = new SummaryTarget($target->targetId, $target->review, $target->presence, $target->condition, $fsObs[$target->id] ?? [], $target->flags);
 			}
 
 			$imbalance = ImbalanceAnalyzer::analyze($sumTargets, $fs->interval, TopKTracker::DEFAULT_K, $now);
