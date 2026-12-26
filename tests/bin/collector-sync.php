@@ -89,6 +89,22 @@ function collector_columns($database) {
 }
 
 /**
+ * What the reader finds missing in the collector's database.
+ */
+function collector_missing($collector, $key) {
+	global $database_sessions;
+
+	$main                    = $database_sessions[$key];
+	$database_sessions[$key] = $collector;
+
+	try {
+		return (new Schema(false))->firstMissing();
+	} finally {
+		$database_sessions[$key] = $main;
+	}
+}
+
+/**
  * Run the reader of poller 2 on the collector's database.
  */
 function collector_read($collector, $key, $clock, $sources) {
@@ -133,7 +149,9 @@ try {
 	}
 
 	collector_sync($existing, $main, 4);
+	$result['missing'][]    = collector_missing($collector, $key);
 	collector_sync($collector, $main);
+	$result['missing'][]    = collector_missing($collector, $key);
 	$result['tables']       = array_keys(collector_columns(COLLECTOR_DATABASE));
 	$result['first']        = collector_read($collector, $key, $clock, $sources);
 
@@ -146,7 +164,17 @@ try {
 	db_execute('ALTER TABLE plugin_pfs_observation DROP COLUMN value_kib', true, $collector);
 	db_execute('ALTER TABLE plugin_pfs_summary DROP COLUMN value_kib', true, $collector);
 	db_execute('ALTER TABLE plugin_pfs_target DROP COLUMN condition_flags', true, $collector);
+	$result['missing'][] = collector_missing($collector, $key);
+	$readings           = db_fetch_assoc('SELECT * FROM plugin_pfs_observation', true, $collector);
 	collector_sync($collector, $main);
+	$kept = db_fetch_assoc('SELECT * FROM plugin_pfs_observation', true, $collector);
+
+	foreach ($kept as $i => $row) {
+		unset($kept[$i]['value_kib']);
+	}
+
+	$result['readings'] = count($readings);
+	$result['kept']     = $kept == $readings;
 	$result['upgraded'] = collector_columns(COLLECTOR_DATABASE) == array_diff_key(collector_columns($main), array('plugin_pfs_created_devices' => true));
 
 	$clock->advance(300);

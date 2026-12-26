@@ -68,8 +68,17 @@ if ($pfs_poller < 1) {
 	exit(0);
 }
 
-if (!(new \Somethingwithproof\Pfs\Schema(false))->isCurrent()) {
+$pfs_schema = new \Somethingwithproof\Pfs\Schema(false);
+
+if (!$pfs_schema->isCurrent()) {
 	cacti_log('ERROR: The parallel filesystem reader did not run because the plugin schema is not current; open the Plugins page to finish the upgrade', false, 'PFS');
+	exit(1);
+}
+
+$pfs_missing = $pfs_schema->firstMissing();
+
+if ($pfs_missing !== '') {
+	cacti_log('ERROR: The parallel filesystem reader did not run because this database has no ' . $pfs_missing . '; on a remote collector, run Full Sync from the main server and check its log for errors', false, 'PFS');
 	exit(1);
 }
 

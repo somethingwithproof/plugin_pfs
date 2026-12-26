@@ -91,6 +91,41 @@ final class Schema {
 	}
 
 	/**
+	 * The first column, as table.column, that a reader needs and this
+	 * database lacks, or '' when it has them all. A remote collector's stored
+	 * version is a copy of the main server's, so it says nothing about the
+	 * collector's own tables.
+	 *
+	 * @return string
+	 */
+	public function firstMissing(): string {
+		$rows = db_fetch_assoc_prepared("SELECT CONCAT(TABLE_NAME, '.', COLUMN_NAME) AS name FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE 'plugin\\_pfs\\_%'", [], true, $this->connection);
+		$have = array_flip(array_map(strtolower(...), array_filter(array_column(is_array($rows) ? $rows : [], 'name'), is_string(...))));
+
+		foreach (self::readerTables() as $table) {
+			$columns = self::tables()[$table]['columns'] ?? [];
+
+			foreach (array_column(is_array($columns) ? $columns : [], 'name') as $column) {
+				if (is_string($column) && !isset($have["$table.$column"])) {
+					return "$table.$column";
+				}
+			}
+		}
+
+		return '';
+	}
+
+	/**
+	 * Tables a remote collector has. The record of created devices belongs to
+	 * the main server alone.
+	 *
+	 * @return list<string>
+	 */
+	private static function readerTables(): array {
+		return array_values(array_diff(array_keys(self::tables()), [CreatedDeviceRepository::TABLE]));
+	}
+
+	/**
 	 * Apply every pending migration, or stop at the first that fails.
 	 *
 	 * @param int $through the last migration to run; tests pass a lower
@@ -143,8 +178,7 @@ final class Schema {
 	 * @return bool
 	 */
 	public function prepareCollector(\PDO|false $main): bool {
-		// The record of created devices belongs to the main server alone.
-		foreach (array_diff(array_keys(self::tables()), [CreatedDeviceRepository::TABLE]) as $table) {
+		foreach (self::readerTables() as $table) {
 			if ($this->tableExists($table)) {
 				continue;
 			}
