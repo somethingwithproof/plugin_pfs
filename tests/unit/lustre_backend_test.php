@@ -106,12 +106,21 @@ it('keeps every status flag an OST reports, and which ones it did not report', f
 	expect((new LustreBackend())->parse(pfs_fixture('mds-2.17.txt'))->targets['scratch-MDT0000']->flags?->all())->toBe(['degraded' => null, 'no_create' => null, 'readonly' => null]);
 });
 
+it('reads the flags of a released Lustre 2.15 server, which has two of the four', function () {
+	$answer = preg_replace('~^== obdfilter/scratch-OST000[01]/(?:no_create|readonly)\n[01]\n\n?~m', '', pfs_fixture('oss-2.15.txt'), -1, $count);
+
+	expect($count)->toBe(4)
+		->and((new LustreBackend())->parse((string) $answer)->targets['scratch-OST0000']->flags?->all())->toBe(['degraded' => false, 'no_create' => false, 'readonly' => null]);
+});
+
 it('takes no-create as clear only when every parameter the release has was read as 0', function (array $flags, ?string $version, ?bool $expected) {
 	expect(TargetFlags::fromLustre($flags, $version)->noCreate)->toBe($expected);
 })->with([
 	'2.15, its only parameter'       => [['no_precreate' => 0], '2.15.8', false],
 	'2.15, set'                      => [['no_precreate' => 1], '2.15.8', true],
 	'2.15, wrong parameter only'     => [['no_create' => 0], '2.15.8', null],
+	'2.15 development, one missing'  => [['no_precreate' => 0], '2.15.60', null],
+	'2.16, one missing'              => [['no_precreate' => 0], '2.16.1', null],
 	'2.17, both clear'               => [['no_create' => 0, 'no_precreate' => 0], '2.17.0', false],
 	'2.17, one set'                  => [['no_create' => 0, 'no_precreate' => 1], '2.17.0', true],
 	'2.17, one missing'              => [['no_precreate' => 0], '2.17.0', null],

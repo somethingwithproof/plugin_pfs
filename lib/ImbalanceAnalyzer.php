@@ -267,7 +267,7 @@ final class ImbalanceAnalyzer {
 	 *
 	 * @return array{set: list<string>, unknown: list<string>}
 	 */
-	public static function statusFlags(SummaryTarget $target, ?float $availKb, ?float $filesFree): array {
+	private static function statusFlags(SummaryTarget $target, ?float $availKb, ?float $filesFree): array {
 		$full  = $target->presence === Presence::Present && $target->condition === Condition::OutOfSpace;
 		$flags = ($target->flags ?? (new TargetFlags())->with($target->condition))->all() + [
 			'out_of_space'  => $full ? true : ($availKb === null ? null : $availKb === 0.0),

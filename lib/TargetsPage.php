@@ -156,8 +156,9 @@ final class TargetsPage {
 	}
 
 	/**
-	 * The condition, then every further status flag that is set. When the
-	 * source reports flags one by one, those it did not report are named too.
+	 * The condition, then every further status flag that is set, by the
+	 * imbalance report's rules. Lustre reports flags one by one, so those a
+	 * node did not report are named too.
 	 *
 	 * @param Target                     $target
 	 * @param array<string, Observation> $values
@@ -166,19 +167,16 @@ final class TargetsPage {
 	 * @return string
 	 */
 	private function conditions(Target $target, array $values, Filesystem $filesystem): string {
-		$current = function (string $metric) use ($target, $values, $filesystem): ?float {
-			$observation = $target->presence === Presence::Present ? ($values[$metric] ?? null) : null;
+		$reported = $target->flags?->all() ?? [];
+		$summary  = new SummaryTarget($target->targetId, $target->review, $target->presence, $target->condition, $values, $target->flags);
 
-			return $observation !== null && $this->freshness->evaluate($observation->observedAt, $filesystem->interval) === Freshness::Current ? $observation->published() : null;
-		};
+		// The report leaves out an ignored target; its own flags still show.
+		$set   = ImbalanceAnalyzer::analyze([$summary], $filesystem->interval, 1, $this->clock->now())['targets'][0]['status_flags'] ?? array_keys($reported, true, true);
+		$main  = $target->condition === Condition::ReadOnly ? 'readonly' : $target->condition->value;
+		$parts = [$target->condition->value, ...array_values(array_diff($set, [$main]))];
 
-		$summary = new SummaryTarget($target->targetId, $target->review, $target->presence, $target->condition, $values, $target->flags);
-		$flags   = ImbalanceAnalyzer::statusFlags($summary, $current('kbytes_avail'), $current('files_free'));
-		$main    = $target->condition === Condition::ReadOnly ? 'readonly' : $target->condition->value;
-		$parts   = [$target->condition->value, ...array_values(array_diff($flags['set'], [$main]))];
-
-		if ($target->flags !== null) {
-			foreach (array_intersect(array_keys($target->flags->all()), $flags['unknown']) as $flag) {
+		if ($filesystem->backend === 'lustre') {
+			foreach (array_keys($reported, null, true) as $flag) {
 				$parts[] = $flag . ' unknown';
 			}
 		}

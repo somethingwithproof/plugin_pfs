@@ -41,8 +41,8 @@ final readonly class TargetFlags {
 
 	/**
 	 * From the Lustre OST parameters read. Either of no_create and
-	 * no_precreate stops new objects. Lustre 2.15 has only no_precreate, so
-	 * there its 0 is enough; on a later or unknown release both must be read
+	 * no_precreate stops new objects. Released Lustre 2.15 has only no_precreate,
+	 * so there its 0 is enough; on a later or unknown release both must be read
 	 * as 0 for the flag to be clear.
 	 *
 	 * @param array<string, int> $flags
@@ -53,7 +53,7 @@ final readonly class TargetFlags {
 	public static function fromLustre(array $flags, ?string $version): self {
 		$create    = $flags['no_create'] ?? null;
 		$precreate = $flags['no_precreate'] ?? null;
-		$single    = $version !== null && version_compare($version, '2.15.90', '<');
+		$single    = $version !== null && version_compare($version, '2.15.50', '<');
 
 		return new self(
 			degraded: isset($flags['degraded']) ? $flags['degraded'] === 1 : null,
