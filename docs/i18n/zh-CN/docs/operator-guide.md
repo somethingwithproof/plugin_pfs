@@ -1,4 +1,4 @@
-<!-- Source: docs/operator-guide.md; SHA256: 597111684c477610cccd44d0ba35720e42d8a7191823953d6aceb88cff13a11d -->
+<!-- Source: docs/operator-guide.md; SHA256: 9d72f39311b270367bda984cc5a6a84840a2dbbb324a8f9338b7fd69a18f1026 -->
 
 <a id="operator-guide"></a>
 # 操作员指南
@@ -24,7 +24,7 @@
 2. 在 Cacti 打开配置、插件，安装并启用并行文件系统。安装创建插件表、注册钩子及三个权限域、导入设备/数据/图表模板，并将两个数据查询文件复制到 Cacti（见下一节）。
 3. 在用户管理中授予所需权限域：**Parallel Filesystem View** 用于清单和新鲜度，**Parallel Filesystem Operator** 用于操作页面和个人分诊确认，**Parallel Filesystem Admin** 用于注册表和健康页面。每次请求中 Admin 继承 Operator 访问权，Operator 继承 View 访问权，不增加持久授权。三者均遵循 Cacti 设备权限。
 4. 打开控制台、并行文件系统健康。每条警告都说明要修复的内容。新安装通常显示缺少 SSH 密钥和已知主机文件，直到完成后续步骤。
-5. 按 [node-setup.md](node-setup.md) 准备节点和轮询器。
+5. 按 [node-setup.md](node-setup.md) 准备节点和轮询器。 如果已有远程采集器，请在 Console > Data Collection > Data Collectors 中对每个采集器运行 **Full Sync**，以便在其上创建插件表。
 6. 在并行文件系统管理中，允许每个轮询器可访问的网络，添加文件系统，再添加节点（端点、端口、登录名、角色）。端点解析到允许网络之外的节点不会保存。
 7. 等待一个轮询间隔。读取器由各轮询器上的 Cacti `poller_bottom` 钩子运行，填充清单。在文件系统页面审查建议目标；忽略的目标会从数据查询和汇总中移除。
 8. 从管理页面创建文件系统设备（或映射到现有设备）。插件先列出将添加的内容，再执行：设备、两个数据查询及五个概览图表。逐目标图表可在 Cacti 新建图表页面按需创建。

@@ -129,31 +129,41 @@ final class Schema {
 	}
 
 	/**
-	 * Missing tables that a remote collector fills itself (REQ-REMOTE-004),
-	 * on this connection. Replication never sends their rows, and the record
-	 * of created devices belongs to the main server alone.
+	 * Give a remote collector's database, on this connection, every plugin
+	 * table and column its own reader uses (REQ-REMOTE-004). Its settings,
+	 * with the schema version, are a copy of the main server's, so migrate()
+	 * would find nothing to do there. Existing rows stay.
 	 *
-	 * @return list<string>
-	 */
-	public function missingCollectorTables(): array {
-		$tables = array_diff(array_keys(self::tables()), ReplicationRepository::TABLES, [CreatedDeviceRepository::TABLE]);
-
-		return array_values(array_filter($tables, fn (string $table): bool => !$this->tableExists($table)));
-	}
-
-	/**
-	 * Add the columns that migrations gave the collector's own tables. The
-	 * collector's settings, with the schema version, are a copy of the main
-	 * server's, so migrate() would find nothing to do there. List here every
-	 * new migration that changes a table of missingCollectorTables().
+	 * Core's replicate_out_table() is not used for this: it empties a table
+	 * it has no rows for, and on Cacti 1.2.31 it can take a table another
+	 * collector has for present on this one.
+	 *
+	 * @param \PDO|false $main the main server's connection
 	 *
 	 * @return bool
 	 */
-	public function upgradeCollectorTables(): bool {
-		$migrations = $this->migrations();
+	public function prepareCollector(\PDO|false $main): bool {
+		// The record of created devices belongs to the main server alone.
+		foreach (array_diff(array_keys(self::tables()), [CreatedDeviceRepository::TABLE]) as $table) {
+			if ($this->tableExists($table)) {
+				continue;
+			}
 
-		foreach ([4, 5] as $version) {
-			if (!$migrations[$version]()) {
+			// The name cannot be bound; it is a constant of this class.
+			$row = db_fetch_row_prepared("SHOW CREATE TABLE `$table`", [], true, $main);
+			$sql = is_array($row) ? Row::string($row, 'Create Table') : '';
+
+			if ($sql === '' || !db_execute_prepared($sql, [], true, $this->connection)) {
+				Log::error(sprintf('Unable to create table %s on a remote collector', $table));
+
+				return false;
+			}
+		}
+
+		// Migrations 1 to 3 made tables, which now exist, and moved the main
+		// server's record of devices. Every later one applies here too.
+		foreach ($this->migrations() as $version => $migration) {
+			if ($version > 3 && !$migration()) {
 				Log::error(sprintf('Schema migration %d failed on a remote collector', $version));
 
 				return false;

@@ -1,4 +1,4 @@
-<!-- Source: docs/operator-guide.md; SHA256: 597111684c477610cccd44d0ba35720e42d8a7191823953d6aceb88cff13a11d -->
+<!-- Source: docs/operator-guide.md; SHA256: 9d72f39311b270367bda984cc5a6a84840a2dbbb324a8f9338b7fd69a18f1026 -->
 
 <a id="operator-guide"></a>
 # Guía del operador
@@ -24,7 +24,7 @@ Estado: la fase 1 tiene el código completo y solo se ha ejecutado con salida de
 2. En Cacti abra Configuración, Plugins, e instale y active Sistemas de archivos paralelos. La instalación crea tablas, registra hooks y tres ámbitos, importa plantillas de dispositivo, datos y gráficos y copia dos archivos de consulta a Cacti (sección siguiente).
 3. Asigne los ámbitos necesarios en Gestión de usuarios: **Parallel Filesystem View** para inventario y actualidad, **Parallel Filesystem Operator** para la página Operaciones y confirmaciones personales de clasificación, y **Parallel Filesystem Admin** para registro y estado. En cada solicitud, Admin hereda Operator y Operator hereda View, sin añadir concesiones persistentes. Los tres respetan los permisos de dispositivo de Cacti.
 4. Abra Consola, Estado de sistemas de archivos paralelos. Cada aviso indica qué corregir. Una instalación nueva suele indicar que faltan la clave SSH y los hosts conocidos hasta completar los pasos siguientes.
-5. Prepare nodos y sondeador según [node-setup.md](node-setup.md).
+5. Prepare nodos y sondeador según [node-setup.md](node-setup.md). Si ya tiene recopiladores remotos, ejecute **Full Sync** para cada uno en Console > Data Collection > Data Collectors a fin de crear allí las tablas del plugin.
 6. En Administración de sistemas de archivos paralelos permita las redes de cada sondeador, agregue el sistema y después sus nodos (endpoint, puerto, nombre de usuario, rol). No se guarda un nodo cuyo endpoint resuelva fuera de las redes permitidas.
 7. Espere un intervalo. El lector se ejecuta desde `poller_bottom` de Cacti en cada sondeador y rellena el inventario. Revise los destinos propuestos en la página del sistema; ignorar uno lo excluye de las consultas y el resumen.
 8. Cree el dispositivo del sistema desde administración, o asígnelo a uno existente. El plugin enumera antes lo que agregará: dispositivo, ambas consultas y cinco gráficos generales. Los gráficos por destino se crean bajo demanda desde Nuevos gráficos de Cacti.

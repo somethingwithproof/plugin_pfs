@@ -20,8 +20,8 @@
 /*
  * A remote data collector, included by tests/bin/lifecycle.php for the
  * collector_sync action. A second database on the same server stands in for
- * the collector's: the main server replicates to it through Cacti's own
- * functions, then the reader runs with that database as its default, as
+ * the collector's: its settings are copied as Cacti copies them and the plugin's
+ * replication hook runs, then the reader runs with that database as its default, as
  * poller_pfs.php does on a collector. Sets $result. Must parse on PHP 8.0.
  */
 
@@ -37,29 +37,41 @@ pfs_boot();
 
 const COLLECTOR_DATABASE = 'cacti_collector';
 
-global $database_hostname, $database_username, $database_password, $database_default, $database_port, $database_sessions;
+global $database_hostname, $database_default, $database_port, $database_sessions;
 
 $main = $database_default;
 $key  = "$database_hostname:$database_port:$database_default";
 
-db_execute('DROP DATABASE IF EXISTS ' . COLLECTOR_DATABASE);
-db_execute('CREATE DATABASE ' . COLLECTOR_DATABASE);
+/**
+ * An empty database for one collector.
+ */
+function collector_database($name) {
+	global $database_hostname, $database_username, $database_password, $database_port;
 
-$collector = db_connect_real($database_hostname, $database_username, $database_password, COLLECTOR_DATABASE, 'mysql', $database_port);
+	db_execute("DROP DATABASE IF EXISTS $name");
+	db_execute("CREATE DATABASE $name");
 
-if (!is_object($collector)) {
-	throw new RuntimeException('The test user cannot use the database ' . COLLECTOR_DATABASE);
+	$connection = db_connect_real($database_hostname, $database_username, $database_password, $name, 'mysql', $database_port);
+
+	if (!is_object($connection)) {
+		throw new RuntimeException("The test user cannot use the database $name");
+	}
+
+	return $connection;
 }
+
+$collector = collector_database(COLLECTOR_DATABASE);
+$second    = collector_database(COLLECTOR_DATABASE . '_b');
 
 /**
  * Cacti replicates its settings, with the plugin's schema version, and then
  * calls the plugin's hook.
  */
-function collector_sync($collector, $main) {
+function collector_sync($collector, $main, $poller = 2) {
 	db_execute('DROP TABLE IF EXISTS settings', true, $collector);
 	db_execute("CREATE TABLE settings LIKE `$main`.settings", true, $collector);
 	db_execute("INSERT INTO settings SELECT * FROM `$main`.settings", true, $collector);
-	pfs_replicate_out(array('remote_poller_id' => 2, 'rcnn_id' => $collector, 'class' => 'all'));
+	pfs_replicate_out(array('remote_poller_id' => $poller, 'rcnn_id' => $collector, 'class' => 'all'));
 }
 
 /**
@@ -68,7 +80,7 @@ function collector_sync($collector, $main) {
 function collector_columns($database) {
 	$out = array();
 
-	foreach (db_fetch_assoc_prepared("SELECT TABLE_NAME AS t, COLUMN_NAME AS c, COLUMN_TYPE AS y FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME LIKE 'plugin\\_pfs\\_%' ORDER BY TABLE_NAME, ORDINAL_POSITION", array($database)) as $row) {
+	foreach (db_fetch_assoc_prepared("SELECT TABLE_NAME AS t, COLUMN_NAME AS c, CONCAT(COLUMN_TYPE, ' ', IS_NULLABLE, ' ', IFNULL(COLUMN_DEFAULT, '-')) AS y FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME LIKE 'plugin\\_pfs\\_%' ORDER BY TABLE_NAME, ORDINAL_POSITION", array($database)) as $row) {
 		$out[$row['t']][$row['c']] = $row['y'];
 	}
 
@@ -118,7 +130,11 @@ try {
 	$result['tables']       = array_keys(collector_columns(COLLECTOR_DATABASE));
 	$result['first']        = collector_read($collector, $key, $clock, $sources);
 
-	// 2. A collector from before migrations 4 and 5, with readings.
+	// 2. In the same run, another new collector without a filesystem.
+	collector_sync($second, $main, 3);
+	$result['second_tables'] = array_keys(collector_columns(COLLECTOR_DATABASE . '_b'));
+
+	// 3. A collector from before migrations 4 and 5, with readings.
 	db_execute('ALTER TABLE plugin_pfs_observation DROP COLUMN value_kib', true, $collector);
 	db_execute('ALTER TABLE plugin_pfs_summary DROP COLUMN value_kib', true, $collector);
 	db_execute('ALTER TABLE plugin_pfs_target DROP COLUMN condition_flags', true, $collector);
@@ -126,8 +142,9 @@ try {
 	$result['upgraded'] = collector_columns(COLLECTOR_DATABASE) == array_diff_key(collector_columns($main), array('plugin_pfs_created_devices' => true));
 
 	$clock->advance(300);
-	$result['second']       = collector_read($collector, $key, $clock, $sources);
+	$result['later']        = collector_read($collector, $key, $clock, $sources);
 	$result['main_targets'] = (int) db_fetch_cell('SELECT COUNT(*) FROM plugin_pfs_target');
 } finally {
 	db_execute('DROP DATABASE IF EXISTS ' . COLLECTOR_DATABASE);
+	db_execute('DROP DATABASE IF EXISTS ' . COLLECTOR_DATABASE . '_b');
 }

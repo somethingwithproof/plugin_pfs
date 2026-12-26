@@ -737,23 +737,14 @@ function pfs_replicate_out($data) {
 		return $data;
 	}
 
+	if ($rcnnId instanceof \PDO) {
+		(new \Somethingwithproof\Pfs\Schema($rcnnId))->prepareCollector(false);
+	}
+
 	$repo = new \Somethingwithproof\Pfs\ReplicationRepository(false);
 
 	foreach ($repo->tablesForPoller($pollerId) as $table => $rows) {
 		replicate_out_table($rcnnId, $rows, $table, $pollerId);
-	}
-
-	if ($rcnnId instanceof \PDO) {
-		$schema = new \Somethingwithproof\Pfs\Schema($rcnnId);
-
-		// Without rows, core creates a missing table but empties an existing
-		// one, which would lose the collector's readings.
-		foreach ($schema->missingCollectorTables() as $table) {
-			$none = [];
-			replicate_out_table($rcnnId, $none, $table, $pollerId);
-		}
-
-		$schema->upgradeCollectorTables();
 	}
 
 	return $data;

@@ -25,9 +25,6 @@ namespace Somethingwithproof\Pfs;
  * networks (REQ-REMOTE-002).
  */
 final class ReplicationRepository {
-	/** Tables whose rows the main server sends to a collector. */
-	public const TABLES = ['plugin_pfs_filesystem', 'plugin_pfs_node', 'plugin_pfs_network'];
-
 	/**
 	 * Initialize ReplicationRepository.
 	 *
