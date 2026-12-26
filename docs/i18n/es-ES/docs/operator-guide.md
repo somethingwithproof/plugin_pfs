@@ -1,4 +1,4 @@
-<!-- Source: docs/operator-guide.md; SHA256: 27137b484d7a7da02116a9f93d234c2ffa6ad7108ab5487497fb15f5f841bc6f -->
+<!-- Source: docs/operator-guide.md; SHA256: f0774ae7f1756b53aaea6161e46e631bedcba95bb79376a98c31b2f1335784e4 -->
 
 <a id="operator-guide"></a>
 # Guía del operador
@@ -25,7 +25,7 @@ Estado: la fase 1 tiene el código completo y solo se ha ejecutado con salida de
 3. Asigne los ámbitos necesarios en Gestión de usuarios: **Parallel Filesystem View** para inventario y actualidad, **Parallel Filesystem Operator** para la página Operaciones y confirmaciones personales de clasificación, y **Parallel Filesystem Admin** para registro y estado. En cada solicitud, Admin hereda Operator y Operator hereda View, sin añadir concesiones persistentes. Los tres respetan los permisos de dispositivo de Cacti.
 4. Abra Consola, Estado de sistemas de archivos paralelos. Cada aviso indica qué corregir. Una instalación nueva suele indicar que faltan la clave SSH y los hosts conocidos hasta completar los pasos siguientes.
 5. Prepare nodos y sondeador según [node-setup.md](node-setup.md). Si ya tiene recopiladores remotos, ejecute **Full Sync** para cada uno en Console > Data Collection > Data Collectors a fin de crear allí las tablas del plugin. Si después el registro de Cacti indica que no se pudo crear una tabla, corrija la causa (a menudo falta un permiso de base de datos en el recopilador) y ejecute **Full Sync** otra vez.
-6. En Administración de sistemas de archivos paralelos permita las redes de cada sondeador, añada el sistema y después sus nodos (endpoint, puerto, nombre de usuario, rol). No se guarda un nodo cuyo endpoint resuelva fuera de las redes permitidas. Un recopilador remoto lee su propia copia de estos ajustes. Ejecute **Full Sync** para él después de añadirlos o cambiarlos.
+6. En Administración de sistemas de archivos paralelos permita las redes de cada sondeador, añada el sistema y después sus nodos (endpoint, puerto, nombre de usuario, rol). No se guarda un nodo cuyo endpoint resuelva fuera de las redes permitidas. Un recopilador remoto lee su propia copia de estos ajustes. Ejecute **Full Sync** para él después de añadir, cambiar o eliminar cualquiera de ellos. Tras mover un nodo o sistema de archivos a otro recopilador, sincronice ambos.
 7. Espere un intervalo. El lector se ejecuta desde `poller_bottom` de Cacti en cada sondeador y rellena el inventario. Revise los destinos propuestos en la página del sistema; ignorar uno lo excluye de las consultas y el resumen.
 8. Cree el dispositivo del sistema desde administración, o asígnelo a uno existente. El plugin enumera antes lo que añadirá: dispositivo, ambas consultas y cinco gráficos generales. Los gráficos por destino se crean bajo demanda desde Nuevos gráficos de Cacti.
 
