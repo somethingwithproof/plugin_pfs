@@ -153,6 +153,11 @@ final class Schema {
 			$row = db_fetch_row_prepared("SHOW CREATE TABLE `$table`", [], true, $main);
 			$sql = is_array($row) ? Row::string($row, 'Create Table') : '';
 
+			// Text columns can carry the main server's default collation,
+			// which another MySQL or MariaDB release may not know. Without
+			// it they take the table's utf8mb4_unicode_ci.
+			$sql = (string) preg_replace('/ (?:CHARACTER SET \w+ )?COLLATE \w+(?= )/', '', $sql);
+
 			if ($sql === '' || !db_execute_prepared($sql, [], true, $this->connection)) {
 				Log::error(sprintf('Unable to create table %s on a remote collector', $table));
 

@@ -367,6 +367,7 @@ it('gives a remote collector every table it reads into, and upgrades them withou
 	$tables = array_values(array_diff(PFS_TABLES, ['plugin_pfs_created_devices']));
 	expect($r['tables'])->toBe($tables)
 		->and($r['second_tables'])->toBe($tables)
+		->and($r['collations'])->toBe(['utf8mb4_unicode_ci'])
 		->and($r['first']['current'])->toBeTrue()
 		->and($r['first']['read'])->toBe(1)
 		->and(array_column($r['first']['targets'], 'condition_flags', 'name'))->toBe($flags)

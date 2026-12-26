@@ -62,6 +62,7 @@ function collector_database($name) {
 
 $collector = collector_database(COLLECTOR_DATABASE);
 $second    = collector_database(COLLECTOR_DATABASE . '_b');
+$existing  = collector_database(COLLECTOR_DATABASE . '_c');
 
 /**
  * Cacti replicates its settings, with the plugin's schema version, and then
@@ -125,13 +126,20 @@ $source->answer($node, (string) file_get_contents($config['base_path'] . '/plugi
 $result = array();
 
 try {
-	// 1. A new collector.
+	// 1. An existing collector, so that Cacti 1.2.31 remembers its tables as
+	// present, and then a new one in the same run.
+	foreach (array_keys(array_diff_key(collector_columns($main), array('plugin_pfs_created_devices' => true))) as $table) {
+		db_execute("CREATE TABLE $table LIKE `$main`.$table", true, $existing);
+	}
+
+	collector_sync($existing, $main, 4);
 	collector_sync($collector, $main);
 	$result['tables']       = array_keys(collector_columns(COLLECTOR_DATABASE));
 	$result['first']        = collector_read($collector, $key, $clock, $sources);
 
 	// 2. In the same run, another new collector without a filesystem.
 	collector_sync($second, $main, 3);
+	$result['collations']    = array_column(db_fetch_assoc_prepared("SELECT DISTINCT COLLATION_NAME AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME LIKE 'plugin\\_pfs\\_%' AND COLLATION_NAME IS NOT NULL", array(COLLECTOR_DATABASE . '_b')), 'n');
 	$result['second_tables'] = array_keys(collector_columns(COLLECTOR_DATABASE . '_b'));
 
 	// 3. A collector from before migrations 4 and 5, with readings.
@@ -147,4 +155,5 @@ try {
 } finally {
 	db_execute('DROP DATABASE IF EXISTS ' . COLLECTOR_DATABASE);
 	db_execute('DROP DATABASE IF EXISTS ' . COLLECTOR_DATABASE . '_b');
+	db_execute('DROP DATABASE IF EXISTS ' . COLLECTOR_DATABASE . '_c');
 }
