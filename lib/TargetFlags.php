@@ -40,36 +40,45 @@ final readonly class TargetFlags {
 	}
 
 	/**
-	 * From the Lustre OST parameters read. Lustre 2.15 has no_precreate only,
-	 * later releases also no_create; either one stops new objects.
+	 * From the Lustre OST parameters read. Either of no_create and
+	 * no_precreate stops new objects. Lustre 2.15 has only no_precreate, so
+	 * there its 0 is enough; on a later or unknown release both must be read
+	 * as 0 for the flag to be clear.
 	 *
 	 * @param array<string, int> $flags
+	 * @param ?string            $version Lustre release of the node
 	 *
 	 * @return self
 	 */
-	public static function fromLustre(array $flags): self {
-		$noCreate = array_intersect_key($flags, ['no_create' => 0, 'no_precreate' => 0]);
+	public static function fromLustre(array $flags, ?string $version): self {
+		$create    = $flags['no_create'] ?? null;
+		$precreate = $flags['no_precreate'] ?? null;
+		$single    = $version !== null && version_compare($version, '2.15.90', '<');
 
 		return new self(
 			degraded: isset($flags['degraded']) ? $flags['degraded'] === 1 : null,
-			noCreate: $noCreate === [] ? null : in_array(1, $noCreate, true),
+			noCreate: match (true) {
+				$create === 1 || $precreate === 1                        => true,
+				$precreate === 0 && ($create === 0 || $single)           => false,
+				default                                                  => null,
+			},
 			readOnly: isset($flags['readonly']) ? $flags['readonly'] === 1 : null,
 		);
 	}
 
 	/**
-	 * For a source that reports one state: that state is set, and nothing is
-	 * known of the others.
+	 * Also set the flag for a state the source reported. For a source that
+	 * reports states, not flags: a state it did not report stays unknown.
 	 *
 	 * @param Condition $condition
 	 *
 	 * @return self
 	 */
-	public static function fromCondition(Condition $condition): self {
+	public function with(Condition $condition): self {
 		return new self(
-			degraded: $condition === Condition::Degraded ? true : null,
-			noCreate: $condition === Condition::NoCreate ? true : null,
-			readOnly: $condition === Condition::ReadOnly ? true : null,
+			degraded: $condition === Condition::Degraded ? true : $this->degraded,
+			noCreate: $condition === Condition::NoCreate ? true : $this->noCreate,
+			readOnly: $condition === Condition::ReadOnly ? true : $this->readOnly,
 		);
 	}
 

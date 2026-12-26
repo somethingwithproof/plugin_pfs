@@ -70,17 +70,19 @@ it('shows an administrator only filesystems on devices Cacti allows, plus unmapp
 		->and($viewer)->toBe(['allowed']);
 });
 
-it('shows every status flag of a target, the worst first', function (Condition $condition, ?TargetFlags $flags, string $expected) {
+it('shows every status flag of a target, the worst first', function (Condition $condition, ?TargetFlags $flags, string $expected, array $free = []) {
 	$target = new Target(7, 1, TargetId::parse('scratch-OST0001') ?? throw new LogicException(), Review::Accepted, Presence::Present, $condition, null, 3, 100, 9900, $flags);
-	$row    = pfs_targets_page(new FixedClock(10000))->row($target, [], new Filesystem(1, 'scratch', 'lustre', 1, 300, AdminState::Enabled), []);
+	$row    = pfs_targets_page(new FixedClock(10000))->row($target, array_map(static fn (int $at): Observation => new Observation(7, 'free', 0.0, $at, $at, 3, 300), $free), new Filesystem(1, 'scratch', 'lustre', 1, 300, AdminState::Enabled), []);
 
 	expect($row[3])->toBe($expected);
 })->with([
 	'all set'           => [Condition::ReadOnly, new TargetFlags(true, true, true), 'read_only, degraded, no_create'],
 	'two set'           => [Condition::Degraded, new TargetFlags(true, true, false), 'degraded, no_create'],
-	'one set'           => [Condition::NoCreate, new TargetFlags(false, true, null), 'no_create'],
+	'one set'           => [Condition::NoCreate, new TargetFlags(false, true, null), 'no_create, readonly unknown'],
 	'none set'          => [Condition::InService, new TargetFlags(false, false, false), 'in_service'],
-	'nothing reported'  => [Condition::Degraded, null, 'degraded'],
+	'one state only'    => [Condition::Degraded, null, 'degraded'],
+	'nothing free'      => [Condition::InService, new TargetFlags(false, false, false), 'in_service, out_of_space, out_of_inodes', ['kbytes_avail' => 9900, 'files_free' => 9900]],
+	'old zero readings' => [Condition::InService, new TargetFlags(false, false, false), 'in_service', ['kbytes_avail' => 5000, 'files_free' => 5000]],
 ]);
 
 it('shows a present target with unknown values as unknown, not zero', function () {
@@ -93,7 +95,7 @@ it('shows a present target with unknown values as unknown, not zero', function (
 	];
 	$row = pfs_targets_page($clock)->row($target, $values, new Filesystem(1, 'scratch', 'lustre', 1, 300, AdminState::Enabled), [3 => 'oss01']);
 
-	expect($row)->toBe(['scratch-OST0001', 'accepted', 'present', 'unknown', '-', 'current', '1 / 3', 'oss01', '100 seconds ago']);
+	expect($row)->toBe(['scratch-OST0001', 'accepted', 'present', 'unknown, out_of_space', '-', 'current', '1 / 3', 'oss01', '100 seconds ago']);
 });
 
 it('ages a missing target by its last observation', function () {

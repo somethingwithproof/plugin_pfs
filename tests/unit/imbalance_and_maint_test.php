@@ -123,12 +123,13 @@ it('publishes every status flag that is set, and lists the ones the source did n
 		imb_target('scratch-OST0001', 1000.0, 500.0, 500.0, condition: Condition::Degraded, flags: new TargetFlags(degraded: true, noCreate: false)),
 		imb_target('scratch-OST0002', 1000.0, 500.0, 500.0, flags: new TargetFlags(false, false, false)),
 		imb_target('scratch-OST0003', 1000.0, 500.0, 500.0, condition: Condition::Degraded),
+		imb_target('scratch-OST0004', 1000.0, 500.0, 500.0),
 	], 300);
 
 	$unread = ImbalanceAnalyzer::analyze([new SummaryTarget(TargetId::parse('scratch-OST0004'), Review::Accepted, Presence::Present, Condition::Unknown, [])], 300);
 
-	expect(array_column($result['targets'], 'status_flags'))->toBe([['degraded', 'no_create', 'readonly', 'out_of_space', 'out_of_inodes'], ['degraded'], [], ['degraded']])
-		->and(array_column($result['targets'], 'unknown_flags'))->toBe([[], ['readonly'], [], ['no_create', 'readonly']])
+	expect(array_column($result['targets'], 'status_flags'))->toBe([['degraded', 'no_create', 'readonly', 'out_of_space', 'out_of_inodes'], ['degraded'], [], ['degraded'], []])
+		->and(array_column($result['targets'], 'unknown_flags'))->toBe([[], ['readonly'], [], ['no_create', 'readonly'], ['degraded', 'no_create', 'readonly']])
 		->and(array_column($result['top_skewed_targets'], 'unknown_flags', 'name')['scratch-OST0001'])->toBe(['readonly'])
 		->and($unread['targets'][0]['status_flags'])->toBe([])
 		->and($unread['targets'][0]['unknown_flags'])->toBe(['degraded', 'no_create', 'readonly', 'out_of_space', 'out_of_inodes']);

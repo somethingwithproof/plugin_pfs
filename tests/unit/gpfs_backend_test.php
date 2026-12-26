@@ -185,6 +185,26 @@ it('escalates target condition to Degraded when waiter max_sec reaches 30 second
 	expect($report->targets['gpfs01-OST0000']->condition)->toBe(Condition::Degraded);
 });
 
+it('keeps both the disk state and the long waiters of a target', function (string $state, Condition $condition, string $flags) {
+	$fixture = implode("\n", [
+		GpfsBackend::PROTOCOL,
+		'== mmdf',
+		"pool fs=gpfs01 type=ost index=0 kbytes_total=1000 kbytes_free=500 kbytes_avail=500 state=$state",
+		'== waiters',
+		'waiters fs=gpfs01 index=0 count=5 max_sec=35.0',
+		GpfsBackend::END,
+	]) . "\n";
+
+	$target = (new GpfsBackend())->parse($fixture)->targets['gpfs01-OST0000'];
+
+	expect($target->condition)->toBe($condition)
+		->and($target->flags?->stored())->toBe($flags);
+})->with([
+	'read-only' => ['readonly', Condition::ReadOnly, 'degraded=1,readonly=1'],
+	'down'      => ['down', Condition::Degraded, 'degraded=1,no_create=1'],
+	'up'        => ['up', Condition::Degraded, 'degraded=1'],
+]);
+
 it('rejects mmpmon reset lines, non-zero _rc_, and hostile strings', function () {
 	$fixture = implode("\n", [
 		GpfsBackend::PROTOCOL,

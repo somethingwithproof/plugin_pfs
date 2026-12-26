@@ -850,7 +850,7 @@ it('warns when active capacity expires after a successful read and clears on rec
 	foreach ($secondNode ? [1 => $now, 2 => $now + 1] : [1 => $now] as $id => $read) {
 		$rows['FROM plugin_pfs_node_health'][] = ['node_id' => $id, 'last_attempt' => $read, 'last_success' => $read, 'outcome' => 'completed'];
 		$rows['FROM plugin_pfs_node'][] = ['id' => $id, 'filesystem_id' => 1, 'name' => 'oss' . $id, 'role' => 'oss', 'poller_id' => 2, 'endpoint' => 'oss' . $id . '.example', 'port' => 22, 'ssh_user' => 'pfsread', 'access_method' => 'ssh', 'admin_state' => 'enabled'];
-		$rows['FROM plugin_pfs_target'][] = ['id' => $id, 'filesystem_id' => 1, 'name' => 'scratch-OST000' . $id, 'type' => 'ost', 'target_index' => $id, 'review' => 'accepted', 'presence' => 'present', 'condition_state' => 'in_service', 'source_node_id' => $id, 'first_seen' => $read, 'last_seen' => $read];
+		$rows['FROM plugin_pfs_target'][] = ['id' => $id, 'filesystem_id' => 1, 'name' => 'scratch-OST000' . $id, 'type' => 'ost', 'target_index' => $id, 'review' => 'accepted', 'presence' => 'present', 'condition_state' => 'degraded', 'condition_flags' => 'degraded=1,no_create=1', 'source_node_id' => $id, 'first_seen' => $read, 'last_seen' => $read];
 
 		foreach (['kbytes_total' => 1000.0, 'kbytes_free' => 800.0, 'kbytes_avail' => 800.0] as $metric => $value) {
 			$rows['FROM plugin_pfs_observation'][] = ['target_id' => $id, 'metric' => $metric, 'value' => $value, 'observed_at' => $read, 'ingested_at' => $read, 'source_node_id' => $id, 'expected_interval' => 300, 'continuity' => 'continuous'];
@@ -866,6 +866,14 @@ it('warns when active capacity expires after a successful read and clears on rec
 			static fn (int $userId, int $hostId): bool => $hostId === 100,
 		);
 		$getHealth = $eco->abilities()['pfs-get-health']['execute'];
+
+		$ability = ($eco->abilities()['pfs-get-imbalance']['execute'])(7, new stdClass())['filesystems'][0]['topSkewedTargets'][0];
+		$remote  = $eco->handleRemoteAgent('pfs_health')['filesystems'][0]['top_skewed_targets'][0];
+
+		foreach ([$ability, $remote] as $published) {
+			expect($published['status_flags'])->toBe(['degraded', 'no_create'])
+				->and($published['unknown_flags'])->toBe(['readonly', 'out_of_inodes']);
+		}
 
 		$clock->advance(299);
 		expect($getHealth(7)['status'])->toBe('ok')

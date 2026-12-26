@@ -103,12 +103,22 @@ it('keeps every status flag an OST reports, and which ones it did not report', f
 	expect($all->condition)->toBe(Condition::ReadOnly)
 		->and($all->flags?->all())->toBe(['degraded' => true, 'no_create' => true, 'readonly' => true]);
 
-	// Lustre 2.15 has no readonly parameter and calls no_create no_precreate.
-	expect(TargetFlags::fromLustre(['degraded' => 1, 'no_precreate' => 1])->all())->toBe(['degraded' => true, 'no_create' => true, 'readonly' => null])
-		->and(TargetFlags::fromLustre(['no_create' => 0, 'no_precreate' => 1])->noCreate)->toBeTrue()
-		->and(TargetFlags::fromLustre(['no_create' => 0])->all())->toBe(['degraded' => null, 'no_create' => false, 'readonly' => null])
-		->and((new LustreBackend())->parse(pfs_fixture('mds-2.17.txt'))->targets['scratch-MDT0000']->flags?->all())->toBe(['degraded' => null, 'no_create' => null, 'readonly' => null]);
+	expect((new LustreBackend())->parse(pfs_fixture('mds-2.17.txt'))->targets['scratch-MDT0000']->flags?->all())->toBe(['degraded' => null, 'no_create' => null, 'readonly' => null]);
 });
+
+it('takes no-create as clear only when every parameter the release has was read as 0', function (array $flags, ?string $version, ?bool $expected) {
+	expect(TargetFlags::fromLustre($flags, $version)->noCreate)->toBe($expected);
+})->with([
+	'2.15, its only parameter'       => [['no_precreate' => 0], '2.15.8', false],
+	'2.15, set'                      => [['no_precreate' => 1], '2.15.8', true],
+	'2.15, wrong parameter only'     => [['no_create' => 0], '2.15.8', null],
+	'2.17, both clear'               => [['no_create' => 0, 'no_precreate' => 0], '2.17.0', false],
+	'2.17, one set'                  => [['no_create' => 0, 'no_precreate' => 1], '2.17.0', true],
+	'2.17, one missing'              => [['no_precreate' => 0], '2.17.0', null],
+	'2.17, one missing, other set'   => [['no_create' => 1], '2.17.0', true],
+	'unknown release, one missing'   => [['no_precreate' => 0], null, null],
+	'nothing read'                   => [[], '2.17.0', null],
+]);
 
 it('stores status flags so that clear and unknown stay apart', function () {
 	$flags = new TargetFlags(degraded: true, noCreate: false);

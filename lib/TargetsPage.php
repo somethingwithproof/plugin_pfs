@@ -146,7 +146,7 @@ final class TargetsPage {
 			$target->name(),
 			$target->review->value,
 			$target->presence->value,
-			self::conditions($target),
+			$this->conditions($target, $values, $filesystem),
 			$target->recovery ?? '-',
 			$this->freshness->evaluate($newest, $filesystem->interval)->value,
 			$known . ' / ' . count($values),
@@ -156,16 +156,33 @@ final class TargetsPage {
 	}
 
 	/**
-	 * The condition, then every further status flag that is set.
+	 * The condition, then every further status flag that is set. When the
+	 * source reports flags one by one, those it did not report are named too.
 	 *
-	 * @param Target $target
+	 * @param Target                     $target
+	 * @param array<string, Observation> $values
+	 * @param Filesystem                 $filesystem
 	 *
 	 * @return string
 	 */
-	private static function conditions(Target $target): string {
-		$flags = array_keys($target->flags?->all() ?? [], true, true);
-		$main  = $target->condition === Condition::ReadOnly ? 'readonly' : $target->condition->value;
+	private function conditions(Target $target, array $values, Filesystem $filesystem): string {
+		$current = function (string $metric) use ($target, $values, $filesystem): ?float {
+			$observation = $target->presence === Presence::Present ? ($values[$metric] ?? null) : null;
 
-		return implode(', ', [$target->condition->value, ...array_values(array_diff($flags, [$main]))]);
+			return $observation !== null && $this->freshness->evaluate($observation->observedAt, $filesystem->interval) === Freshness::Current ? $observation->published() : null;
+		};
+
+		$summary = new SummaryTarget($target->targetId, $target->review, $target->presence, $target->condition, $values, $target->flags);
+		$flags   = ImbalanceAnalyzer::statusFlags($summary, $current('kbytes_avail'), $current('files_free'));
+		$main    = $target->condition === Condition::ReadOnly ? 'readonly' : $target->condition->value;
+		$parts   = [$target->condition->value, ...array_values(array_diff($flags['set'], [$main]))];
+
+		if ($target->flags !== null) {
+			foreach (array_intersect(array_keys($target->flags->all()), $flags['unknown']) as $flag) {
+				$parts[] = $flag . ' unknown';
+			}
+		}
+
+		return implode(', ', $parts);
 	}
 }

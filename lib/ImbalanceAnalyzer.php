@@ -154,7 +154,7 @@ final class ImbalanceAnalyzer {
 				'inode_pct'    => $inodePct,
 				'headroom_pct' => $headroom,
 				'kbytes_avail' => $availKb,
-				'status_flags' => $flags['set'],
+				'status_flags'  => $flags['set'],
 				'unknown_flags' => $flags['unknown'],
 			];
 
@@ -267,9 +267,9 @@ final class ImbalanceAnalyzer {
 	 *
 	 * @return array{set: list<string>, unknown: list<string>}
 	 */
-	private static function statusFlags(SummaryTarget $target, ?float $availKb, ?float $filesFree): array {
+	public static function statusFlags(SummaryTarget $target, ?float $availKb, ?float $filesFree): array {
 		$full  = $target->presence === Presence::Present && $target->condition === Condition::OutOfSpace;
-		$flags = ($target->flags ?? TargetFlags::fromCondition($target->condition))->all() + [
+		$flags = ($target->flags ?? (new TargetFlags())->with($target->condition))->all() + [
 			'out_of_space'  => $full ? true : ($availKb === null ? null : $availKb === 0.0),
 			'out_of_inodes' => $filesFree === null ? null : $filesFree === 0.0,
 		];
