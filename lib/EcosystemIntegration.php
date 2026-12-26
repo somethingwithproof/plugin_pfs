@@ -157,8 +157,9 @@ final class EcosystemIntegration {
 									'skew_delta_pct' => ['type' => ['number', 'null']],
 									'headroom_pct'   => ['type' => ['number', 'null']],
 									'status_flags'   => ['type' => 'array', 'maxItems' => 64, 'items' => ['type' => 'string']],
+									'unknown_flags'  => ['type' => 'array', 'maxItems' => 64, 'items' => ['type' => 'string']],
 								],
-								'required'             => ['name', 'type', 'fill_pct', 'skew_delta_pct', 'headroom_pct', 'status_flags'],
+								'required'             => ['name', 'type', 'fill_pct', 'skew_delta_pct', 'headroom_pct', 'status_flags', 'unknown_flags'],
 								'additionalProperties' => false,
 							],
 						],
@@ -790,8 +791,8 @@ final class EcosystemIntegration {
 	 *   mdt_fill_max_pct: ?float,
 	 *   mdt_inode_max_pct: ?float,
 	 *   mdt_headroom_min_pct: ?float,
-	 *   top_skewed_targets: list<array{name: string, type: string, fill_pct: float, skew_delta_pct: ?float, headroom_pct: ?float, status_flags: list<string>}>,
-	 *   targets: list<array{name: string, type: string, presence: string, condition: string, fill_pct: ?float, inode_pct: ?float, headroom_pct: ?float, kbytes_avail: ?float, status_flags: list<string>}>
+	 *   top_skewed_targets: list<array{name: string, type: string, fill_pct: float, skew_delta_pct: ?float, headroom_pct: ?float, status_flags: list<string>, unknown_flags: list<string>}>,
+	 *   targets: list<array{name: string, type: string, presence: string, condition: string, fill_pct: ?float, inode_pct: ?float, headroom_pct: ?float, kbytes_avail: ?float, status_flags: list<string>, unknown_flags: list<string>}>
 	 * }
 	 */
 	private function imbalanceFor(Filesystem $fs): array {
@@ -800,7 +801,7 @@ final class EcosystemIntegration {
 		$sumTargets = [];
 
 		foreach ($targets as $target) {
-			$sumTargets[] = new SummaryTarget($target->targetId, $target->review, $target->presence, $target->condition, $obs[$target->id] ?? []);
+			$sumTargets[] = new SummaryTarget($target->targetId, $target->review, $target->presence, $target->condition, $obs[$target->id] ?? [], $target->flags);
 		}
 
 		return ImbalanceAnalyzer::analyze($sumTargets, $fs->interval, TopKTracker::DEFAULT_K, $this->clock->now());

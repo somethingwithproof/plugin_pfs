@@ -146,12 +146,41 @@ final class TargetsPage {
 			$target->name(),
 			$target->review->value,
 			$target->presence->value,
-			$target->condition->value,
+			$this->conditions($target, $values, $filesystem),
 			$target->recovery ?? '-',
 			$this->freshness->evaluate($newest, $filesystem->interval)->value,
 			$known . ' / ' . count($values),
 			$names[$target->sourceNodeId] ?? '-',
 			Format::age($target->lastSeen, $this->clock->now()),
 		];
+	}
+
+	/**
+	 * The condition, then every further status flag that is set, by the
+	 * imbalance report's rules. Lustre reports flags one by one, so those a
+	 * node did not report are named too.
+	 *
+	 * @param Target                     $target
+	 * @param array<string, Observation> $values
+	 * @param Filesystem                 $filesystem
+	 *
+	 * @return string
+	 */
+	private function conditions(Target $target, array $values, Filesystem $filesystem): string {
+		$reported = $target->flags?->all() ?? [];
+		$summary  = new SummaryTarget($target->targetId, $target->review, $target->presence, $target->condition, $values, $target->flags);
+
+		// The report leaves out an ignored target; its own flags still show.
+		$set   = ImbalanceAnalyzer::analyze([$summary], $filesystem->interval, 1, $this->clock->now())['targets'][0]['status_flags'] ?? array_keys($reported, true, true);
+		$main  = $target->condition === Condition::ReadOnly ? 'readonly' : $target->condition->value;
+		$parts = [$target->condition->value, ...array_values(array_diff($set, [$main]))];
+
+		if ($filesystem->backend === 'lustre') {
+			foreach (array_keys($reported, null, true) as $flag) {
+				$parts[] = $flag . ' unknown';
+			}
+		}
+
+		return implode(', ', $parts);
 	}
 }

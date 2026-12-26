@@ -222,12 +222,14 @@ final class CacheRepository {
 		$report   = $update->report;
 		$lastSeen = $present ? $now : ($update->existing->lastSeen ?? 0);
 
-		$ok = TransactionStateRepository::write('INSERT INTO plugin_pfs_target (filesystem_id, type, target_index, name, review, presence, condition_state, recovery, source_node_id, first_seen, last_seen)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id), presence = VALUES(presence), condition_state = VALUES(condition_state), recovery = VALUES(recovery),
+		$ok = TransactionStateRepository::write('INSERT INTO plugin_pfs_target (filesystem_id, type, target_index, name, review, presence, condition_state, condition_flags, recovery, source_node_id, first_seen, last_seen)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id), presence = VALUES(presence), condition_state = VALUES(condition_state), condition_flags = VALUES(condition_flags), recovery = VALUES(recovery),
 				source_node_id = IF(VALUES(source_node_id) > 0, VALUES(source_node_id), source_node_id), last_seen = GREATEST(last_seen, VALUES(last_seen))', [
 			$filesystem->id, $update->id->type->value, $update->id->index, $update->id->name(), Review::Proposed->value, $update->presence->value,
 			($report->condition ?? ($update->presence === Presence::Missing ? ($update->existing->condition ?? Condition::Unknown) : Condition::Unknown))->value,
+			// As the condition: a missing target keeps what it last reported.
+			($report === null && $update->presence === Presence::Missing ? $update->existing?->flags : $report?->flags)?->stored() ?? '',
 			$report->recovery ?? '', $present ? $update->sourceNodeId : 0, $present ? $now : 0, $lastSeen,
 		], $this->connection);
 

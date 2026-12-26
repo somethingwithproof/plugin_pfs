@@ -49,7 +49,7 @@ it('installs fresh with tracked tables, hooks, and three realms, leaving the plu
 
 	expect($state['plugin']['status'])->toEqual('4')
 		->and($state['plugin']['version'])->toEqual(PFS_VERSION)
-		->and($state['schema'])->toEqual('4')
+		->and($state['schema'])->toEqual('5')
 		->and(array_keys($state['tables']))->toBe(PFS_TABLES)
 		->and($state['tracked'])->toBe(PFS_TABLES)
 		->and(array_keys($state['hooks']))->toBe(PFS_HOOKS)
@@ -119,7 +119,7 @@ it('finishes an upgrade that was interrupted after creating only some tables', f
 	expect($state['result'])->toBeTrue()
 		->and(array_keys($state['tables']))->toBe(PFS_TABLES)
 		->and($state['tables']['plugin_pfs_filesystem'])->toBe(1)
-		->and($state['schema'])->toEqual('4')
+		->and($state['schema'])->toEqual('5')
 		->and($state['plugin']['version'])->toEqual(PFS_VERSION);
 });
 
@@ -136,7 +136,7 @@ it('upgrades a milestone 2 schema, keeping its filesystems and adding the device
 	$state = lifecycle('upgrade');
 
 	expect($state['result'])->toBeTrue()
-		->and($state['schema'])->toEqual('4')
+		->and($state['schema'])->toEqual('5')
 		->and($state['host_column'])->toBeTrue()
 		->and(array_keys($state['tables']))->toBe(PFS_TABLES)
 		->and($state['tables']['plugin_pfs_filesystem'])->toBe(1);
@@ -150,7 +150,7 @@ it('does not advance past a migration that did not run', function () {
 	expect($stopped['result'])->toBeTrue()
 		->and($stopped['schema'])->toEqual('0');
 
-	expect(lifecycle('upgrade')['schema'])->toEqual('4');
+	expect(lifecycle('upgrade')['schema'])->toEqual('5');
 });
 
 it('refuses a schema newer than the code and leaves the recorded version alone', function () {
@@ -288,13 +288,13 @@ it('moves a milestone 4 record of created devices from its setting into the tabl
 		->and($before['legacy_created_devices'])->toBe('[5, 1234567, "x", -1]');
 
 	$state = lifecycle('upgrade');
-	expect($state['schema'])->toEqual('4')
+	expect($state['schema'])->toEqual('5')
 		->and($state['created_devices'])->toBe('[5,1234567]')
 		->and($state['legacy_created_devices'])->toBe('')
 		->and($state['tracked'])->toBe(PFS_TABLES);
 });
 
-it('upgrades from the prior main schema (version 3) to schema version 4 cleanly and idempotently', function () {
+it('upgrades from the prior main schema (version 3) to the current schema cleanly and idempotently', function () {
 	lifecycle('install');
 	lifecycle('seed');
 	lifecycle('to_schema_3');
@@ -302,14 +302,16 @@ it('upgrades from the prior main schema (version 3) to schema version 4 cleanly 
 	$before = lifecycle('state');
 	expect($before['schema'])->toEqual('3')
 		->and($before['value_kib_columns'])->toBe(['observation' => false, 'summary' => false])
+		->and($before['flags_column'])->toBeFalse()
 		->and($before['tables']['plugin_pfs_observation'])->toBe(1)
 		->and($before['tables']['plugin_pfs_summary'])->toBe(1)
 		->and(count($before['hooks']))->toBe(8);
 
 	$first = lifecycle('upgrade');
 	expect($first['result'])->toBeTrue()
-		->and($first['schema'])->toEqual('4')
+		->and($first['schema'])->toEqual('5')
 		->and($first['value_kib_columns'])->toBe(['observation' => true, 'summary' => true])
+		->and($first['flags_column'])->toBeTrue()
 		->and(array_keys($first['hooks']))->toBe(PFS_HOOKS)
 		->and($first['tables']['plugin_pfs_filesystem'])->toBe(1)
 		->and($first['tables']['plugin_pfs_observation'])->toBe(1)
@@ -318,7 +320,7 @@ it('upgrades from the prior main schema (version 3) to schema version 4 cleanly 
 
 	foreach ([lifecycle('upgrade'), lifecycle('upgrade')] as $repeat) {
 		expect($repeat['result'])->toBeTrue()
-			->and($repeat['schema'])->toEqual('4')
+			->and($repeat['schema'])->toEqual('5')
 			->and($repeat['value_kib_columns'])->toBe(['observation' => true, 'summary' => true])
 			->and($repeat['hooks'])->toBe($first['hooks'])
 			->and($repeat['tables'])->toBe($first['tables'])
@@ -344,6 +346,7 @@ it('reads only due, enabled nodes of its own poller and keeps unknown apart from
 		->and(array_keys($r['targets1']))->toBe(['scratch-MDT0000', 'scratch-OST0000', 'scratch-OST0001'])
 		->and($r['targets1']['scratch-OST0000'])->toBe(['presence' => 'present', 'condition' => 'in_service', 'source' => 'oss01', 'last_seen' => PFS_T, 'review' => 'proposed'])
 		->and($r['targets1']['scratch-OST0001']['condition'])->toBe('degraded')
+		->and($r['flags1'])->toBe(['scratch-MDT0000' => '', 'scratch-OST0000' => 'degraded=0,no_create=0,readonly=0', 'scratch-OST0001' => 'degraded=1,no_create=0,readonly=0'])
 		->and($r['targets1']['scratch-MDT0000']['condition'])->toBe('unknown')
 		->and($r['values1'])->toBe(43)
 		->and($r['unknown1']['value'])->toBeNull()
@@ -357,6 +360,8 @@ it('reads only due, enabled nodes of its own poller and keeps unknown apart from
 it('keeps data age through complete reads without targets and resets it on recovery', function () {
 	lifecycle('install');
 	$r = lifecycle('reader_flow', 'outage')['result'];
+
+	expect($r['missing'])->toBe(['presence' => 'missing', 'condition_state' => 'degraded', 'condition_flags' => 'degraded=1,no_create=0,readonly=0']);
 
 	expect($r['outage'][0])->toContain('fill_max_pct:U')->toEndWith('age:300')
 		->and($r['outage'][1])->toContain('read_bytes:U')->toEndWith('age:1200')
@@ -388,6 +393,7 @@ it('uses neither value when two nodes report one target, and marks it missing on
 	$r = lifecycle('reader_flow')['result'];
 
 	expect($r['targets4']['scratch-OST0001'])->toMatchArray(['presence' => 'conflict', 'condition' => 'unknown'])
+		->and($r['flags4'])->toBe('')
 		->and($r['free4'])->toMatchArray(['value' => null, 'observed_at' => PFS_T + 600])
 		->and($r['targets5']['scratch-OST0001'])->toMatchArray(['presence' => 'missing', 'last_seen' => PFS_T + 300])
 		->and($r['free5'])->toBe($r['free4'])

@@ -36,7 +36,7 @@ namespace Somethingwithproof\Pfs;
  */
 final class Schema {
 	/** Current plugin database schema version. */
-	public const VERSION = 4;
+	public const VERSION = 5;
 
 	/** Cacti plugin hooks registered by plugin_pfs. */
 	public const HOOKS = [
@@ -227,6 +227,9 @@ final class Schema {
 			// KiB integers alongside double values so capacity past 9 PB stays exact.
 			4 => fn (): bool => $this->addColumn('plugin_pfs_observation', 'value_kib', 'bigint(20) unsigned NULL DEFAULT NULL', 'value')
 				&& $this->addColumn('plugin_pfs_summary', 'value_kib', 'bigint(20) unsigned NULL DEFAULT NULL', 'value'),
+			// Every status flag a target reports (REQ-CAP-005). Rows keep an
+			// empty value, read as unknown, until the next collection.
+			5 => fn (): bool => $this->addColumn('plugin_pfs_target', 'condition_flags', "varchar(64) NOT NULL DEFAULT ''", 'condition_state'),
 		];
 	}
 
@@ -392,6 +395,7 @@ final class Schema {
 					$text('review', 16, 'proposed'),
 					$text('presence', 16, 'present'),
 					$text('condition_state', 16, 'unknown'),
+					$text('condition_flags', 64),
 					$text('recovery', 32),
 					$id('source_node_id') + ['default' => '0'],
 					$time('first_seen'),

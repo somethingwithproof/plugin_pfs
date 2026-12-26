@@ -88,6 +88,24 @@ it('parses BeeGFS 7.4 and 8.x storage and metadata targets with byte-to-KiB conv
 	'BeeGFS 8.x' => ['8.1.0', '8.1.0'],
 ]);
 
+it('keeps both the reachability and the consistency of a target', function () {
+	$fixture = implode("\n", [
+		BeegfsBackend::PROTOCOL,
+		'== storage_targets',
+		'target fs=beegfs1 id=1 reachability=offline consistency=NEEDS_RESYNC disk_space_total=102400 disk_space_free=51200',
+		'target fs=beegfs1 id=2 reachability=probably-offline consistency=GOOD disk_space_total=102400 disk_space_free=51200',
+		'target fs=beegfs1 id=3 reachability=online consistency=GOOD disk_space_total=102400 disk_space_free=51200',
+		BeegfsBackend::END,
+	]) . "\n";
+
+	$targets = (new BeegfsBackend())->parse($fixture)->targets;
+
+	expect($targets['beegfs1-OST0001']->condition)->toBe(Condition::NoCreate)
+		->and($targets['beegfs1-OST0001']->flags?->stored())->toBe('degraded=1,no_create=1')
+		->and($targets['beegfs1-OST0002']->flags?->stored())->toBe('degraded=1')
+		->and($targets['beegfs1-OST0003']->flags?->stored())->toBe('');
+});
+
 it('flags duplicate targets within a section as ambiguous and partial', function () {
 	$fixture = implode("\n", [
 		BeegfsBackend::PROTOCOL,

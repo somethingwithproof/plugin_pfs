@@ -394,7 +394,7 @@ final class FramedReportParser {
 	 * Normalize collected target entries into sorted TargetReport instances
 	 * filtered strictly to each backend's declared ValueSpec list.
 	 *
-	 * @param array<string, array{id: TargetId, values: array<string, ?float>, condition: Condition, start: ?string, recovery?: ?string, recovery_duration_s?: ?float, evicted_clients?: ?int}> $targets
+	 * @param array<string, array{id: TargetId, values: array<string, ?float>, condition: Condition, start: ?string, recovery?: ?string, recovery_duration_s?: ?float, evicted_clients?: ?int, flags?: TargetFlags}> $targets
 	 * @param list<ValueSpec>                                                                                                                                                                   $specs
 	 *
 	 * @return array<string, TargetReport>
@@ -426,6 +426,7 @@ final class FramedReportParser {
 				[],
 				$entry['recovery_duration_s'] ?? null,
 				$entry['evicted_clients'] ?? null,
+				$entry['flags'] ?? null,
 			);
 		}
 
@@ -443,7 +444,7 @@ final class FramedReportParser {
 	 * @param string                                                                                                                                                                                                 $footer
 	 * @param int                                                                                                                                                                                                    $maxSections
 	 * @param list<ValueSpec>                                                                                                                                                                                        $specs
-	 * @param \Closure(string, list<string>, array<string, array{id: TargetId, values: array<string, ?float>, condition: Condition, start: ?string, recovery?: ?string, recovery_duration_s?: ?float, evicted_clients?: ?int}>, int, bool): bool $onSection
+	 * @param \Closure(string, list<string>, array<string, array{id: TargetId, values: array<string, ?float>, condition: Condition, start: ?string, recovery?: ?string, recovery_duration_s?: ?float, evicted_clients?: ?int, flags?: TargetFlags}>, int, bool): bool $onSection
 	 * @param \Closure(list<string>): ?string                                                                                                                                                                        $parseVersion
 	 * @param ?RpcLatencyMetrics                                                                                                                                                                                     $rpcLatency
 	 * @param ?\Closure(array<string, TargetReport>): ?StallMetrics                                                                                                                                                  $buildStalls
@@ -477,7 +478,7 @@ final class FramedReportParser {
 		$version    = null;
 		$rejected   = 0;
 		$unexpected = 0;
-		/** @var array<string, array{id: TargetId, values: array<string, ?float>, condition: Condition, start: ?string, recovery?: ?string, recovery_duration_s?: ?float, evicted_clients?: ?int}> $targets */
+		/** @var array<string, array{id: TargetId, values: array<string, ?float>, condition: Condition, start: ?string, recovery?: ?string, recovery_duration_s?: ?float, evicted_clients?: ?int, flags?: TargetFlags}> $targets */
 		$targets = [];
 
 		foreach ($parsed['sections'] as $entry) {

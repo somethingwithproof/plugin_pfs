@@ -42,6 +42,7 @@ final readonly class TargetReport {
 	 * @param list<string>          $absent                  counter value names absent from a printed stats section
 	 * @param ?float                $recoveryDurationSeconds observed target recovery duration in seconds
 	 * @param ?int                  $evictedClients          observed evicted client count for this target
+	 * @param ?TargetFlags          $flags                   status flags read separately, null when the source reports one state
 	 */
 	public function __construct(
 		public TargetId $id,
@@ -52,6 +53,7 @@ final readonly class TargetReport {
 		public array $absent = [],
 		public ?float $recoveryDurationSeconds = null,
 		public ?int $evictedClients = null,
+		public ?TargetFlags $flags = null,
 	) {
 	}
 }

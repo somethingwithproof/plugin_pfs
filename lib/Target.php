@@ -38,6 +38,7 @@ final readonly class Target {
 	 * @param int $sourceNodeId
 	 * @param int $firstSeen
 	 * @param int $lastSeen
+	 * @param ?TargetFlags $flags
 	 */
 	public function __construct(
 		public int $id,
@@ -50,6 +51,7 @@ final readonly class Target {
 		public int $sourceNodeId,
 		public int $firstSeen,
 		public int $lastSeen,
+		public ?TargetFlags $flags = null,
 	) {
 	}
 
@@ -81,6 +83,7 @@ final readonly class Target {
 			sourceNodeId: Row::int($row, 'source_node_id', 0, 0),
 			firstSeen: Row::int($row, 'first_seen', 0, 0),
 			lastSeen: Row::int($row, 'last_seen', 0, 0),
+			flags: TargetFlags::parse(Row::string($row, 'condition_flags')),
 		);
 	}
 

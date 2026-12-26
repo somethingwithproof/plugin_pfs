@@ -69,7 +69,7 @@ final class RollupPolicy {
 	 * pre-filtering instead of sorting all candidates, reducing worst-case
 	 * memory from O(N) to O(K) and time from O(N log N) to O(N + K log K).
 	 *
-	 * @param list<array{name: string, type: string, presence: string, condition: string, fill_pct: ?float, inode_pct: ?float, headroom_pct: ?float, kbytes_avail: ?float, status_flags: list<string>}> $targetDetails
+	 * @param list<array{name: string, type: string, presence: string, condition: string, fill_pct: ?float, inode_pct: ?float, headroom_pct: ?float, kbytes_avail: ?float, status_flags: list<string>, unknown_flags: list<string>}> $targetDetails
 	 * @param ?float $meanFillPct
 	 *
 	 * @return array{

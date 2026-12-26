@@ -33,6 +33,7 @@ final readonly class SummaryTarget {
 		public Presence $presence,
 		public Condition $condition,
 		public array $values,
+		public ?TargetFlags $flags = null,
 	) {
 	}
 

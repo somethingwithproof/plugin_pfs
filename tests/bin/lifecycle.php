@@ -149,6 +149,7 @@ switch ($action) {
 		// upgrade test proves existing rows survive migration 4.
 		db_execute('ALTER TABLE plugin_pfs_observation DROP COLUMN value_kib');
 		db_execute('ALTER TABLE plugin_pfs_summary DROP COLUMN value_kib');
+		db_execute('ALTER TABLE plugin_pfs_target DROP COLUMN condition_flags');
 		$seed_fs = (int) db_fetch_cell('SELECT id FROM plugin_pfs_filesystem ORDER BY id LIMIT 1');
 		db_execute_prepared("INSERT INTO plugin_pfs_target (filesystem_id, type, target_index, name, review, presence, condition_state, recovery, source_node_id, first_seen, last_seen) VALUES (?, 'ost', 0, 'seed-OST0000', 'accepted', 'present', 'in_service', '', 0, 1800000000, 1800000000)", array($seed_fs));
 		$seed_target = (int) db_fetch_insert_id();
@@ -258,6 +259,7 @@ print json_encode(array(
 	'legacy_created_devices' => (string) db_fetch_cell("SELECT value FROM settings WHERE name = 'pfs_created_devices'"),
 	'filesystem_hosts' => db_fetch_cell("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'plugin_pfs_filesystem' AND COLUMN_NAME = 'host_id'") ? array_map('intval', array_column(db_fetch_assoc('SELECT name, host_id FROM plugin_pfs_filesystem ORDER BY name'), 'host_id', 'name')) : array(),
 	'host_column' => (int) db_fetch_cell("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'plugin_pfs_filesystem' AND COLUMN_NAME = 'host_id'") === 1,
+	'flags_column' => (int) db_fetch_cell("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'plugin_pfs_target' AND COLUMN_NAME = 'condition_flags'") === 1,
 	'value_kib_columns' => array(
 		'observation' => (int) db_fetch_cell("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'plugin_pfs_observation' AND COLUMN_NAME = 'value_kib'") === 1,
 		'summary'     => (int) db_fetch_cell("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'plugin_pfs_summary' AND COLUMN_NAME = 'value_kib'") === 1,

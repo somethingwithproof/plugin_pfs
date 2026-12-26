@@ -321,7 +321,7 @@ final class GpfsBackend implements Backend {
 	 *   pool fs=<name> type=ost|mdt index=<int> kbytes_total=<n> kbytes_free=<n> kbytes_avail=<n> files_total=<n> files_free=<n> state=up|degraded|recovering|readonly|nocreate
 	 *
 	 * @param list<string>                                                                                                                                                                     $lines
-	 * @param array<string, array{id: TargetId, values: array<string, ?float>, condition: Condition, start: ?string, recovery?: ?string, recovery_duration_s?: ?float, evicted_clients?: ?int}> $targets
+	 * @param array<string, array{id: TargetId, values: array<string, ?float>, condition: Condition, start: ?string, recovery?: ?string, recovery_duration_s?: ?float, evicted_clients?: ?int, flags?: TargetFlags}> $targets
 	 */
 	private function parseMmdf(array $lines, array &$targets, int &$rejected): void {
 		foreach ($lines as $rawLine) {
@@ -371,6 +371,7 @@ final class GpfsBackend implements Backend {
 			}
 
 			$targets[$name]['condition']              = self::worstCondition($targets[$name]['condition'], $condition);
+			$targets[$name]['flags']                  = ($targets[$name]['flags'] ?? new TargetFlags())->with($condition);
 			$targets[$name]['values']['kbytes_total'] = self::uint($fields['kbytes_total'] ?? null);
 			$targets[$name]['values']['kbytes_free']  = self::uint($fields['kbytes_free'] ?? null);
 			$targets[$name]['values']['kbytes_avail'] = self::uint($fields['kbytes_avail'] ?? ($fields['kbytes_free'] ?? null));
@@ -390,7 +391,7 @@ final class GpfsBackend implements Backend {
 	 *   waiters fs=<name> index=<int> count=<n> max_sec=<n> [nsd_queue_depth=<n> evicted_clients=<n> recovery_duration_s=<n>]
 	 *
 	 * @param list<string>                                                                                                                                                                     $lines
-	 * @param array<string, array{id: TargetId, values: array<string, ?float>, condition: Condition, start: ?string, recovery?: ?string, recovery_duration_s?: ?float, evicted_clients?: ?int}> $targets
+	 * @param array<string, array{id: TargetId, values: array<string, ?float>, condition: Condition, start: ?string, recovery?: ?string, recovery_duration_s?: ?float, evicted_clients?: ?int, flags?: TargetFlags}> $targets
 	 */
 	private function parseWaiters(array $lines, array &$targets, int &$rejected): void {
 		foreach ($lines as $rawLine) {
@@ -432,6 +433,7 @@ final class GpfsBackend implements Backend {
 
 			if ($maxSec !== null && $maxSec >= 30.0) {
 				$targets[$name]['condition'] = self::worstCondition($targets[$name]['condition'], Condition::Degraded);
+				$targets[$name]['flags']     = ($targets[$name]['flags'] ?? new TargetFlags())->with(Condition::Degraded);
 			}
 
 			self::applyOptionalGpfsTelemetry($fields, $targets[$name]);
@@ -444,7 +446,7 @@ final class GpfsBackend implements Backend {
 	 *       [pagepool_hits=<n> pagepool_misses=<n>] [evicted_clients=<n>] [recovery_duration_s=<n>] [recovery_state=<STATE>]
 	 *
 	 * @param list<string>                                                                                                                                                                     $lines
-	 * @param array<string, array{id: TargetId, values: array<string, ?float>, condition: Condition, start: ?string, recovery?: ?string, recovery_duration_s?: ?float, evicted_clients?: ?int}> $targets
+	 * @param array<string, array{id: TargetId, values: array<string, ?float>, condition: Condition, start: ?string, recovery?: ?string, recovery_duration_s?: ?float, evicted_clients?: ?int, flags?: TargetFlags}> $targets
 	 */
 	private function parseNsdStats(array $lines, array &$targets, int &$rejected): void {
 		foreach ($lines as $rawLine) {
@@ -488,7 +490,7 @@ final class GpfsBackend implements Backend {
 	 * fields onto a GPFS target entry.
 	 *
 	 * @param array<string, string>                                                                                                                                          $fields
-	 * @param array{id: TargetId, values: array<string, ?float>, condition: Condition, start: ?string, recovery?: ?string, recovery_duration_s?: ?float, evicted_clients?: ?int} $entry
+	 * @param array{id: TargetId, values: array<string, ?float>, condition: Condition, start: ?string, recovery?: ?string, recovery_duration_s?: ?float, evicted_clients?: ?int, flags?: TargetFlags} $entry
 	 */
 	private static function applyOptionalGpfsTelemetry(array $fields, array &$entry): void {
 		$queue = self::nonNegFloat($fields['nsd_queue_depth'] ?? ($fields['queue_depth'] ?? null));

@@ -131,11 +131,11 @@ it('preserves exact 64-bit KiB precision at 500 PB and 2 EB without overflow or 
 
 it('enforces hierarchical opt-in RRD tiering with promotion cap and server-level rollups', function () {
 	$details = [
-		['name' => 'exa-OST0000', 'type' => 'ost', 'presence' => 'present', 'condition' => 'in_service', 'fill_pct' => 45.0, 'inode_pct' => 10.0, 'headroom_pct' => 55.0, 'kbytes_avail' => 550.0, 'status_flags' => []],
-		['name' => 'exa-OST0001', 'type' => 'ost', 'presence' => 'present', 'condition' => 'in_service', 'fill_pct' => 46.0, 'inode_pct' => 10.0, 'headroom_pct' => 54.0, 'kbytes_avail' => 540.0, 'status_flags' => []],
-		['name' => 'exa-OST0002', 'type' => 'ost', 'presence' => 'present', 'condition' => 'in_service', 'fill_pct' => 88.0, 'inode_pct' => 10.0, 'headroom_pct' => 12.0, 'kbytes_avail' => 120.0, 'status_flags' => []],
-		['name' => 'exa-OST0003', 'type' => 'ost', 'presence' => 'present', 'condition' => 'degraded', 'fill_pct' => 50.0, 'inode_pct' => 10.0, 'headroom_pct' => 50.0, 'kbytes_avail' => 500.0, 'status_flags' => ['degraded']],
-		['name' => 'exa-OST0004', 'type' => 'ost', 'presence' => 'present', 'condition' => 'in_service', 'fill_pct' => 70.0, 'inode_pct' => 10.0, 'headroom_pct' => 30.0, 'kbytes_avail' => 300.0, 'status_flags' => []],
+		['name' => 'exa-OST0000', 'type' => 'ost', 'presence' => 'present', 'condition' => 'in_service', 'fill_pct' => 45.0, 'inode_pct' => 10.0, 'headroom_pct' => 55.0, 'kbytes_avail' => 550.0, 'status_flags' => [], 'unknown_flags' => []],
+		['name' => 'exa-OST0001', 'type' => 'ost', 'presence' => 'present', 'condition' => 'in_service', 'fill_pct' => 46.0, 'inode_pct' => 10.0, 'headroom_pct' => 54.0, 'kbytes_avail' => 540.0, 'status_flags' => [], 'unknown_flags' => []],
+		['name' => 'exa-OST0002', 'type' => 'ost', 'presence' => 'present', 'condition' => 'in_service', 'fill_pct' => 88.0, 'inode_pct' => 10.0, 'headroom_pct' => 12.0, 'kbytes_avail' => 120.0, 'status_flags' => [], 'unknown_flags' => []],
+		['name' => 'exa-OST0003', 'type' => 'ost', 'presence' => 'present', 'condition' => 'degraded', 'fill_pct' => 50.0, 'inode_pct' => 10.0, 'headroom_pct' => 50.0, 'kbytes_avail' => 500.0, 'status_flags' => ['degraded'], 'unknown_flags' => []],
+		['name' => 'exa-OST0004', 'type' => 'ost', 'presence' => 'present', 'condition' => 'in_service', 'fill_pct' => 70.0, 'inode_pct' => 10.0, 'headroom_pct' => 30.0, 'kbytes_avail' => 300.0, 'status_flags' => [], 'unknown_flags' => []],
 	];
 
 	$policy = new RollupPolicy(['exa-OST0000'], 80.0, 15.0, 3);

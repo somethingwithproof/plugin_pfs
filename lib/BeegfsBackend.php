@@ -181,7 +181,7 @@ final class BeegfsBackend implements Backend {
 	 *
 	 * @param list<string>                                                                                                                                                                     $lines
 	 * @param TargetType                                                                                                                                                                       $type
-	 * @param array<string, array{id: TargetId, values: array<string, ?float>, condition: Condition, start: ?string, recovery?: ?string, recovery_duration_s?: ?float, evicted_clients?: ?int}> $targets
+	 * @param array<string, array{id: TargetId, values: array<string, ?float>, condition: Condition, start: ?string, recovery?: ?string, recovery_duration_s?: ?float, evicted_clients?: ?int, flags?: TargetFlags}> $targets
 	 * @param int                                                                                                                                                                              $rejected
 	 * @param bool                                                                                                                                                                             $partial
 	 * @param RpcLatencyMetrics                                                                                                                                                                $rpcLatency
@@ -229,6 +229,7 @@ final class BeegfsBackend implements Backend {
 
 			$consistency = strtoupper(trim($fields['consistency'] ?? ''));
 			$condition   = self::mapCondition($fields['reachability'] ?? '', $consistency);
+			$flags       = (new TargetFlags())->with(self::mapCondition($fields['reachability'] ?? '', ''))->with(self::mapCondition('', $consistency));
 			$evicted     = FramedReportParser::uint($fields['evicted_clients'] ?? null);
 			$recDur      = FramedReportParser::nonNegFloat($fields['recovery_duration_s'] ?? null);
 			$recovery    = null;
@@ -284,6 +285,7 @@ final class BeegfsBackend implements Backend {
 				'id'                  => $targetId,
 				'values'              => $values,
 				'condition'           => $condition,
+				'flags'               => $flags,
 				'start'               => null,
 				'recovery'            => $recovery,
 				'recovery_duration_s' => $recDur,

@@ -26,6 +26,7 @@ use Somethingwithproof\Pfs\ReadError;
 use Somethingwithproof\Pfs\Review;
 use Somethingwithproof\Pfs\SummaryCalculator;
 use Somethingwithproof\Pfs\SummaryTarget;
+use Somethingwithproof\Pfs\TargetFlags;
 use Somethingwithproof\Pfs\TargetType;
 use Somethingwithproof\Pfs\ValueKind;
 use Somethingwithproof\Pfs\ValueSpec;
@@ -89,6 +90,55 @@ it('reads each status flag of an OST, and shows the worst when several are set',
 	'degraded and no-create'   => [['degraded', 'no_create'], Condition::Degraded],
 	'read-only and all others' => [['readonly', 'degraded', 'no_create', 'no_precreate'], Condition::ReadOnly],
 ]);
+
+it('keeps every status flag an OST reports, and which ones it did not report', function () {
+	$answer = pfs_fixture('oss-2.15.txt');
+
+	foreach (['readonly', 'degraded', 'no_create'] as $flag) {
+		$answer = str_replace("== obdfilter/scratch-OST0000/$flag\n0", "== obdfilter/scratch-OST0000/$flag\n1", $answer);
+	}
+
+	$all = (new LustreBackend())->parse($answer)->targets['scratch-OST0000'];
+
+	expect($all->condition)->toBe(Condition::ReadOnly)
+		->and($all->flags?->all())->toBe(['degraded' => true, 'no_create' => true, 'readonly' => true]);
+
+	expect((new LustreBackend())->parse(pfs_fixture('mds-2.17.txt'))->targets['scratch-MDT0000']->flags?->all())->toBe(['degraded' => null, 'no_create' => null, 'readonly' => null]);
+});
+
+it('reads the flags of a released Lustre 2.15 server, which has two of the four', function () {
+	$answer = preg_replace('~^== obdfilter/scratch-OST000[01]/(?:no_create|readonly)\n[01]\n\n?~m', '', pfs_fixture('oss-2.15.txt'), -1, $count);
+
+	expect($count)->toBe(4)
+		->and((new LustreBackend())->parse((string) $answer)->targets['scratch-OST0000']->flags?->all())->toBe(['degraded' => false, 'no_create' => false, 'readonly' => null]);
+});
+
+it('takes no-create as clear only when every parameter the release has was read as 0', function (array $flags, ?string $version, ?bool $expected) {
+	expect(TargetFlags::fromLustre($flags, $version)->noCreate)->toBe($expected);
+})->with([
+	'2.15, its only parameter'       => [['no_precreate' => 0], '2.15.8', false],
+	'2.15, set'                      => [['no_precreate' => 1], '2.15.8', true],
+	'2.15, wrong parameter only'     => [['no_create' => 0], '2.15.8', null],
+	'2.15 development, one missing'  => [['no_precreate' => 0], '2.15.60', null],
+	'2.16, one missing'              => [['no_precreate' => 0], '2.16.1', null],
+	'2.17, both clear'               => [['no_create' => 0, 'no_precreate' => 0], '2.17.0', false],
+	'2.17, one set'                  => [['no_create' => 0, 'no_precreate' => 1], '2.17.0', true],
+	'2.17, one missing'              => [['no_precreate' => 0], '2.17.0', null],
+	'2.17, one missing, other set'   => [['no_create' => 1], '2.17.0', true],
+	'unknown release, one missing'   => [['no_precreate' => 0], null, null],
+	'nothing read'                   => [[], '2.17.0', null],
+]);
+
+it('stores status flags so that clear and unknown stay apart', function () {
+	$flags = new TargetFlags(degraded: true, noCreate: false);
+
+	expect($flags->stored())->toBe('degraded=1,no_create=0')
+		->and(TargetFlags::parse($flags->stored()))->toEqual($flags)
+		->and(strlen((new TargetFlags(true, true, true))->stored()))->toBeLessThanOrEqual(64)
+		->and((new TargetFlags())->stored())->toBe('')
+		->and(TargetFlags::parse(''))->toBeNull()
+		->and(TargetFlags::parse('<b>=1,degraded=2,readonly'))->toBeNull();
+});
 
 it('reads MDT operations and leaves unprinted ones unknown', function () {
 	$report = (new LustreBackend())->parse(pfs_fixture('mds-2.17.txt'));
