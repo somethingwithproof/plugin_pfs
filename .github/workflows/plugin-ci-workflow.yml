@@ -143,6 +143,8 @@ jobs:
         chmod 600 ~/.my.cnf
         mariadb -e "CREATE USER IF NOT EXISTS 'cactiuser'@'127.0.0.1' IDENTIFIED BY 'cactiuser';"
         mariadb -e "GRANT ALL PRIVILEGES ON cacti.* TO 'cactiuser'@'127.0.0.1';"
+        # Stands in for a remote collector's database in the integration tests.
+        mariadb -e "GRANT ALL PRIVILEGES ON cacti_collector.* TO 'cactiuser'@'127.0.0.1';"
         mariadb -e "GRANT SELECT ON mysql.time_zone_name TO 'cactiuser'@'127.0.0.1';"
         mariadb -e "FLUSH PRIVILEGES;"
         mariadb cacti < cacti/cacti.sql

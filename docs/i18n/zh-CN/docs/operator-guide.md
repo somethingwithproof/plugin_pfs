@@ -1,4 +1,4 @@
-<!-- Source: docs/operator-guide.md; SHA256: 029c640a1ae3e3c62d6ee5f692ead851814409fe00daac687da99529b88f7c3f -->
+<!-- Source: docs/operator-guide.md; SHA256: 597111684c477610cccd44d0ba35720e42d8a7191823953d6aceb88cff13a11d -->
 
 <a id="operator-guide"></a>
 # 操作员指南
@@ -78,7 +78,7 @@ install -m 0644 plugins/pfs/resource/script_server/pfs_mdts.xml resource/script_
 2. 在所有 Cacti 主机上使用同一版本替换 `plugins/pfs`，保持目录名不变。
 3. 打开配置、插件。Cacti 显示新版本；下次加载配置时（打开插件页面就会加载），插件更新数据库结构、钩子、权限域、模板及数据查询文件。中断的升级会在下次加载时完成。结构版本落后时读取器不运行，并记录必须完成升级。
 4. 如果从尚无速率 gauge 的预发布版本升级，请先保留所需的吞吐量和元数据图表历史，再删除并重建这些概览图表。其现有 RRD 文件不包含新的速率数据源。
-5. 确认所有主机版本一致后，再用新的脚本服务器进程恢复轮询。 检查健康页面和 Cacti 日志。模板或查询文件问题会报告，不会静默跳过。
+5. 对每个远程采集器，在 Console > Data Collection > Data Collectors 中运行 **Full Sync**。这会创建或升级采集器自己的插件表，并保留其读数。确认所有主机版本一致后，再用新的脚本服务器进程恢复轮询。 检查健康页面和 Cacti 日志。模板或查询文件问题会报告，不会静默跳过。
 
 如果总计值来自不同时刻的计数器读数，旧版缓存中就没有最早读数的时间戳。升级后，请等待读取器首次成功更新缓存，再使用这些总计值。
 

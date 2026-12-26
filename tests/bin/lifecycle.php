@@ -168,6 +168,10 @@ switch ($action) {
 		include($config['base_path'] . '/plugins/pfs/tests/bin/reader-flow.php');
 
 		break;
+	case 'collector_sync':
+		include($config['base_path'] . '/plugins/pfs/tests/bin/collector-sync.php');
+
+		break;
 	case 'devices':
 		// One filesystem with a device the plugin creates, one mapped onto a
 		// device that already existed (REQ-LIFE-005).

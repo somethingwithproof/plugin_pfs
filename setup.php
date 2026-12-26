@@ -719,7 +719,8 @@ function pfs_ecosystem(\PDO|false $connection = false): \Somethingwithproof\Pfs\
 
 /**
  * replicate_out hook: push plugin configuration tables scoped to the target
- * remote data collector (REQ-REMOTE-002).
+ * remote data collector (REQ-REMOTE-002), and give the collector the tables
+ * its own reader writes (REQ-REMOTE-004).
  *
  * @param mixed $data
  * @return mixed
@@ -740,6 +741,19 @@ function pfs_replicate_out($data) {
 
 	foreach ($repo->tablesForPoller($pollerId) as $table => $rows) {
 		replicate_out_table($rcnnId, $rows, $table, $pollerId);
+	}
+
+	if ($rcnnId instanceof \PDO) {
+		$schema = new \Somethingwithproof\Pfs\Schema($rcnnId);
+
+		// Without rows, core creates a missing table but empties an existing
+		// one, which would lose the collector's readings.
+		foreach ($schema->missingCollectorTables() as $table) {
+			$none = [];
+			replicate_out_table($rcnnId, $none, $table, $pollerId);
+		}
+
+		$schema->upgradeCollectorTables();
 	}
 
 	return $data;

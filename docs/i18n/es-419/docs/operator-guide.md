@@ -1,4 +1,4 @@
-<!-- Source: docs/operator-guide.md; SHA256: 029c640a1ae3e3c62d6ee5f692ead851814409fe00daac687da99529b88f7c3f -->
+<!-- Source: docs/operator-guide.md; SHA256: 597111684c477610cccd44d0ba35720e42d8a7191823953d6aceb88cff13a11d -->
 
 <a id="operator-guide"></a>
 # Guía del operador
@@ -78,7 +78,7 @@ Reglas de la tabla:
 2. Sustituya `plugins/pfs` por la misma versión en todos los servidores Cacti. Mantenga el nombre del directorio.
 3. Abra Configuración, Plugins. Cacti muestra la nueva versión; el plugin actualiza esquema, hooks, ámbitos, plantillas y archivos de consulta cuando Cacti vuelve a cargar su configuración (abrir Plugins lo hace). Una actualización interrumpida termina en la próxima carga. El lector no se ejecuta si el esquema está atrasado y registra que debe finalizar la actualización.
 4. Si actualiza desde una versión preliminar anterior a los gauges de tasa, conserve el historial necesario de los gráficos Rendimiento y Metadatos; después elimine y vuelva a crear esos gráficos generales. Sus archivos RRD existentes no contienen las nuevas fuentes de tasa.
-5. Reanude el sondeo con procesos nuevos del servidor de scripts solo cuando todos los servidores tengan la misma versión. Revise Estado y el registro de Cacti. Los problemas de plantilla o consulta se notifican, no se omiten silenciosamente.
+5. Para cada recopilador remoto, ejecute **Full Sync** en Console > Data Collection > Data Collectors. Esto crea o actualiza las tablas propias del recopilador y conserva sus lecturas. Reanude el sondeo con procesos nuevos del servidor de scripts solo cuando todos los servidores tengan la misma versión. Revise Estado y el registro de Cacti. Los problemas de plantilla o consulta se notifican, no se omiten silenciosamente.
 
 Cuando un total combina lecturas de distintos momentos, las cachés de versiones anteriores no conservan la marca de tiempo de la lectura de contador más antigua. Tras la actualización, espere a que el lector actualice la caché correctamente por primera vez antes de confiar en esos totales.
 

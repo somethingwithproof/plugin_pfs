@@ -129,6 +129,41 @@ final class Schema {
 	}
 
 	/**
+	 * Missing tables that a remote collector fills itself (REQ-REMOTE-004),
+	 * on this connection. Replication never sends their rows, and the record
+	 * of created devices belongs to the main server alone.
+	 *
+	 * @return list<string>
+	 */
+	public function missingCollectorTables(): array {
+		$tables = array_diff(array_keys(self::tables()), ReplicationRepository::TABLES, [CreatedDeviceRepository::TABLE]);
+
+		return array_values(array_filter($tables, fn (string $table): bool => !$this->tableExists($table)));
+	}
+
+	/**
+	 * Add the columns that migrations gave the collector's own tables. The
+	 * collector's settings, with the schema version, are a copy of the main
+	 * server's, so migrate() would find nothing to do there. List here every
+	 * new migration that changes a table of missingCollectorTables().
+	 *
+	 * @return bool
+	 */
+	public function upgradeCollectorTables(): bool {
+		$migrations = $this->migrations();
+
+		foreach ([4, 5] as $version) {
+			if (!$migrations[$version]()) {
+				Log::error(sprintf('Schema migration %d failed on a remote collector', $version));
+
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
 	 * Recorded plugin version.
 	 *
 	 * @return string
