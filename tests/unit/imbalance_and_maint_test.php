@@ -93,14 +93,15 @@ it('detects skewed OSTs, status flags, and critical severity', function () {
 		imb_target('scratch-OST0005', 1000.0, 10.0, 10.0, 1000.0, 10.0, 1800000000, Presence::Present, Condition::InService, Review::Ignored),
 	], 300);
 
-	// Ignored OST0005 is excluded; ReadOnly/Degraded/NoCreate OSTs are excluded from in-service fill summary.
+	// Only the ignored OST0005 is left out. The full, read-only OST0002 is the fullest (REQ-CAP-003).
 	expect($result['targets_total'])->toBe(5)
 		->and($result['severity'])->toBe('critical')
-		->and($result['fill_max_pct'])->toBe(95.0)
+		->and($result['fill_max_pct'])->toBe(100.0)
 		->and($result['fill_min_pct'])->toBe(20.0)
-		->and($result['fill_spread_pct'])->toBe(75.0)
-		->and($result['imbalance_index'])->toBe(37.5)
-		->and($result['headroom_min_pct'])->toBe(5.0);
+		->and($result['fill_mean_pct'])->toBe(63.0)
+		->and($result['fill_spread_pct'])->toBe(80.0)
+		->and($result['imbalance_index'])->toBe(30.27)
+		->and($result['headroom_min_pct'])->toBe(0.0);
 
 	$flagsByName = [];
 

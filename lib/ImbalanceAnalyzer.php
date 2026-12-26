@@ -172,21 +172,20 @@ final class ImbalanceAnalyzer {
 			$contributing++;
 
 			if ($isOst) {
-				// REQ-CAP-003: fill summary across in-service OSTs (or unknown-condition backends with valid capacity).
-				if ($target->condition === Condition::InService || $target->condition === Condition::Unknown) {
-					$ostFillCount++;
-					$ostFillSum  += $fillPct;
-					$delta        = $fillPct - $ostFillMean;
-					$ostFillMean += $delta / $ostFillCount;
-					$ostFillM2   += $delta * ($fillPct - $ostFillMean);
+				// REQ-CAP-003: every OST counts, whatever its condition. A full or
+				// degraded OST is the one an operator most needs to see here.
+				$ostFillCount++;
+				$ostFillSum  += $fillPct;
+				$delta        = $fillPct - $ostFillMean;
+				$ostFillMean += $delta / $ostFillCount;
+				$ostFillM2   += $delta * ($fillPct - $ostFillMean);
 
-					if ($ostFillMax === null || $fillPct > $ostFillMax) {
-						$ostFillMax = $fillPct;
-					}
+				if ($ostFillMax === null || $fillPct > $ostFillMax) {
+					$ostFillMax = $fillPct;
+				}
 
-					if ($ostFillMin === null || $fillPct < $ostFillMin) {
-						$ostFillMin = $fillPct;
-					}
+				if ($ostFillMin === null || $fillPct < $ostFillMin) {
+					$ostFillMin = $fillPct;
 				}
 
 				if ($availKb !== null) {
