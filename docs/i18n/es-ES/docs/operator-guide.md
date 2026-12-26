@@ -1,4 +1,4 @@
-<!-- Source: docs/operator-guide.md; SHA256: 029c640a1ae3e3c62d6ee5f692ead851814409fe00daac687da99529b88f7c3f -->
+<!-- Source: docs/operator-guide.md; SHA256: f0774ae7f1756b53aaea6161e46e631bedcba95bb79376a98c31b2f1335784e4 -->
 
 <a id="operator-guide"></a>
 # Guía del operador
@@ -24,8 +24,8 @@ Estado: la fase 1 tiene el código completo y solo se ha ejecutado con salida de
 2. En Cacti abra Configuración, Plugins, e instale y active Sistemas de archivos paralelos. La instalación crea tablas, registra hooks y tres ámbitos, importa plantillas de dispositivo, datos y gráficos y copia dos archivos de consulta a Cacti (sección siguiente).
 3. Asigne los ámbitos necesarios en Gestión de usuarios: **Parallel Filesystem View** para inventario y actualidad, **Parallel Filesystem Operator** para la página Operaciones y confirmaciones personales de clasificación, y **Parallel Filesystem Admin** para registro y estado. En cada solicitud, Admin hereda Operator y Operator hereda View, sin añadir concesiones persistentes. Los tres respetan los permisos de dispositivo de Cacti.
 4. Abra Consola, Estado de sistemas de archivos paralelos. Cada aviso indica qué corregir. Una instalación nueva suele indicar que faltan la clave SSH y los hosts conocidos hasta completar los pasos siguientes.
-5. Prepare nodos y sondeador según [node-setup.md](node-setup.md).
-6. En Administración de sistemas de archivos paralelos permita las redes de cada sondeador, añada el sistema y después sus nodos (endpoint, puerto, nombre de usuario, rol). No se guarda un nodo cuyo endpoint resuelva fuera de las redes permitidas.
+5. Prepare nodos y sondeador según [node-setup.md](node-setup.md). Si ya tiene recopiladores remotos, ejecute **Full Sync** para cada uno en Console > Data Collection > Data Collectors a fin de crear allí las tablas del plugin. Si después el registro de Cacti indica que no se pudo crear una tabla, corrija la causa (a menudo falta un permiso de base de datos en el recopilador) y ejecute **Full Sync** otra vez.
+6. En Administración de sistemas de archivos paralelos permita las redes de cada sondeador, añada el sistema y después sus nodos (endpoint, puerto, nombre de usuario, rol). No se guarda un nodo cuyo endpoint resuelva fuera de las redes permitidas. Un recopilador remoto lee su propia copia de estos ajustes. Ejecute **Full Sync** para él después de añadir, cambiar o eliminar cualquiera de ellos. Tras mover un nodo o sistema de archivos a otro recopilador, sincronice ambos.
 7. Espere un intervalo. El lector se ejecuta desde `poller_bottom` de Cacti en cada sondeador y rellena el inventario. Revise los destinos propuestos en la página del sistema; ignorar uno lo excluye de las consultas y el resumen.
 8. Cree el dispositivo del sistema desde administración, o asígnelo a uno existente. El plugin enumera antes lo que añadirá: dispositivo, ambas consultas y cinco gráficos generales. Los gráficos por destino se crean bajo demanda desde Nuevos gráficos de Cacti.
 
@@ -78,7 +78,7 @@ Reglas de la tabla:
 2. Sustituya `plugins/pfs` por la misma versión en todos los servidores Cacti. Mantenga el nombre del directorio.
 3. Abra Configuración, Plugins. Cacti muestra la nueva versión; el plugin actualiza esquema, hooks, ámbitos, plantillas y archivos de consulta cuando Cacti vuelve a cargar su configuración (abrir Plugins lo hace). Una actualización interrumpida termina en la próxima carga. El lector no se ejecuta si el esquema está atrasado y registra que debe finalizar la actualización.
 4. Si actualiza desde una versión preliminar anterior a los gauges de tasa, conserve el historial necesario de los gráficos Rendimiento y Metadatos; después elimine y vuelva a crear esos gráficos generales. Sus archivos RRD existentes no contienen las nuevas fuentes de tasa.
-5. Reanude el sondeo con procesos nuevos del servidor de scripts solo cuando todos los servidores tengan la misma versión. Revise Estado y el registro de Cacti. Los problemas de plantilla o consulta se notifican, no se omiten silenciosamente.
+5. Para cada recopilador remoto, ejecute **Full Sync** en Console > Data Collection > Data Collectors. Esto crea o actualiza las tablas propias del recopilador y conserva sus lecturas. Cacti puede indicar que la sincronización fue correcta aunque una tabla haya fallado; revise el registro de Cacti. Si muestra ese error, corríjalo y repita la sincronización. Reanude el sondeo con procesos nuevos del servidor de scripts solo cuando todos los servidores tengan la misma versión. Revise Estado y el registro de Cacti. Los problemas de plantilla o consulta se notifican, no se omiten silenciosamente.
 
 Cuando un total combina lecturas de distintos momentos, las cachés de versiones anteriores no conservan la marca de tiempo de la lectura de contador más antigua. Tras la actualización, espere a que el lector actualice la caché correctamente por primera vez antes de confiar en esos totales.
 

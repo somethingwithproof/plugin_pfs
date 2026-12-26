@@ -357,6 +357,42 @@ it('reads only due, enabled nodes of its own poller and keeps unknown apart from
 		->and($r['zeros_from_failure'])->toBe(0);
 });
 
+it('gives a remote collector every table it reads into, and upgrades them without losing readings', function () {
+	lifecycle('install');
+
+	$r     = lifecycle('collector_sync')['result'];
+	$flags = ['scratch-OST0000' => 'degraded=0,no_create=0,readonly=0', 'scratch-OST0001' => 'degraded=1,no_create=0,readonly=0'];
+
+	// The record of created devices stays on the main server.
+	$tables = array_values(array_diff(PFS_TABLES, ['plugin_pfs_created_devices']));
+	expect($r['tables'])->toBe($tables)
+		->and($r['second_tables'])->toBe($tables)
+		->and($r['collations'])->toBe(['utf8mb4_unicode_ci'])
+		->and($r['first']['current'])->toBeTrue()
+		->and($r['first']['read'])->toBe(1)
+		->and(array_column($r['first']['targets'], 'condition_flags', 'name'))->toBe($flags)
+		->and($r['first']['values'])->toBeGreaterThan(0)
+		->and($r['upgraded'])->toBeTrue()
+		->and($r['missing'])->toBe(['plugin_pfs_filesystem.id', '', 'plugin_pfs_target.condition_flags'])
+		->and($r['readings'])->toBeGreaterThan(0)
+		->and($r['kept'])->toBeTrue()
+		->and($r['later']['read'])->toBe(1)
+		->and(array_column($r['later']['targets'], 'condition_flags', 'name'))->toBe($flags)
+		->and(array_map('intval', array_column($r['later']['targets'], 'first_seen')))->toBe([PFS_T, PFS_T])
+		->and(array_map('intval', array_column($r['later']['targets'], 'last_seen')))->toBe([PFS_T + 300, PFS_T + 300])
+		->and($r['main_targets'])->toBe(0);
+});
+
+it('does not read when the database lacks a column, and names it', function () {
+	lifecycle('install');
+
+	$r = lifecycle('reader_schema')['result'];
+
+	expect($r['complete'])->toBe(0)
+		->and($r['incomplete'])->toBe(1)
+		->and($r['log'])->toContain('has no plugin_pfs_target.condition_flags');
+});
+
 it('keeps data age through complete reads without targets and resets it on recovery', function () {
 	lifecycle('install');
 	$r = lifecycle('reader_flow', 'outage')['result'];

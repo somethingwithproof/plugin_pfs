@@ -91,6 +91,41 @@ final class Schema {
 	}
 
 	/**
+	 * The first column, as table.column, that a reader needs and this
+	 * database lacks, or '' when it has them all. A remote collector's stored
+	 * version is a copy of the main server's, so it says nothing about the
+	 * collector's own tables.
+	 *
+	 * @return string
+	 */
+	public function firstMissing(): string {
+		$rows = db_fetch_assoc_prepared("SELECT CONCAT(TABLE_NAME, '.', COLUMN_NAME) AS name FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE 'plugin\\_pfs\\_%'", [], true, $this->connection);
+		$have = array_flip(array_map(strtolower(...), array_filter(array_column(is_array($rows) ? $rows : [], 'name'), is_string(...))));
+
+		foreach (self::readerTables() as $table) {
+			$columns = self::tables()[$table]['columns'] ?? [];
+
+			foreach (array_column(is_array($columns) ? $columns : [], 'name') as $column) {
+				if (is_string($column) && !isset($have["$table.$column"])) {
+					return "$table.$column";
+				}
+			}
+		}
+
+		return '';
+	}
+
+	/**
+	 * Tables a remote collector has. The record of created devices belongs to
+	 * the main server alone.
+	 *
+	 * @return list<string>
+	 */
+	private static function readerTables(): array {
+		return array_values(array_diff(array_keys(self::tables()), [CreatedDeviceRepository::TABLE]));
+	}
+
+	/**
 	 * Apply every pending migration, or stop at the first that fails.
 	 *
 	 * @param int $through the last migration to run; tests pass a lower
@@ -123,6 +158,55 @@ final class Schema {
 			}
 
 			Log::info(sprintf('Schema migrated to version %d', $version));
+		}
+
+		return true;
+	}
+
+	/**
+	 * Give a remote collector's database, on this connection, every plugin
+	 * table and column its own reader uses (REQ-REMOTE-004). Its settings,
+	 * with the schema version, are a copy of the main server's, so migrate()
+	 * would find nothing to do there. Existing rows stay.
+	 *
+	 * Core's replicate_out_table() is not used for this: it empties a table
+	 * it has no rows for, and on Cacti 1.2.31 it can take a table another
+	 * collector has for present on this one.
+	 *
+	 * @param \PDO|false $main the main server's connection
+	 *
+	 * @return bool
+	 */
+	public function prepareCollector(\PDO|false $main): bool {
+		foreach (self::readerTables() as $table) {
+			if ($this->tableExists($table)) {
+				continue;
+			}
+
+			// The name cannot be bound; it is a constant of this class.
+			$row = db_fetch_row_prepared("SHOW CREATE TABLE `$table`", [], true, $main);
+			$sql = is_array($row) ? Row::string($row, 'Create Table') : '';
+
+			// Text columns can carry the main server's default collation,
+			// which another MySQL or MariaDB release may not know. Without
+			// it they take the table's utf8mb4_unicode_ci.
+			$sql = (string) preg_replace('/ (?:CHARACTER SET \w+ )?COLLATE \w+(?= )/', '', $sql);
+
+			if ($sql === '' || !db_execute_prepared($sql, [], true, $this->connection)) {
+				Log::error(sprintf('Unable to create table %s on a remote collector', $table));
+
+				return false;
+			}
+		}
+
+		// Migrations 1 to 3 made tables, which now exist, and moved the main
+		// server's record of devices. Every later one applies here too.
+		foreach ($this->migrations() as $version => $migration) {
+			if ($version > 3 && !$migration()) {
+				Log::error(sprintf('Schema migration %d failed on a remote collector', $version));
+
+				return false;
+			}
 		}
 
 		return true;

@@ -29,6 +29,7 @@ Phase 1, Lustre observation. Not released: pilots on real filesystems, the exter
 
 ### Fixed
 
+- Synchronizing a remote data collector now creates the tables its reader writes, and adds the columns of later versions without losing readings. Before, only the settings tables were created, so a new collector's reader could not store anything (REQ-REMOTE-004, [#58](https://github.com/somethingwithproof/plugin_pfs/issues/58)).
 - A target with several status flags set, for example degraded and not accepting new objects, shows all of them on the targets page and in the `status_flags` of the most imbalanced targets. Before, only the worst was shown. The page names Lustre flags the node did not report as unknown, and `unknown_flags` lists them. The page also shows targets with no free space or inodes. This adds a column to `plugin_pfs_target` (schema version 5) (REQ-CAP-005, [#44](https://github.com/somethingwithproof/plugin_pfs/issues/44)).
 - `node/pfs-read-gpfs.sh` marks `mmdf` output as cut when it passes the size limit and one filesystem also failed. Before, a half-read last row could be stored as a capacity. Copy the new script to each Storage Scale node.
 - A deadlock or a lost connection no longer leaves part of a collection run stored on MariaDB 10.6, and no longer loses the next write.

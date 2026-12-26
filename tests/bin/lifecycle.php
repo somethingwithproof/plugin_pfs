@@ -168,6 +168,19 @@ switch ($action) {
 		include($config['base_path'] . '/plugins/pfs/tests/bin/reader-flow.php');
 
 		break;
+	case 'reader_schema':
+		// The real reader script, before and after a column it needs is gone.
+		$reader = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($config['base_path'] . '/plugins/pfs/poller_pfs.php') . ' --poller=1 --force 2>&1';
+		exec($reader, $lines, $result['complete']);
+		db_execute('ALTER TABLE plugin_pfs_target DROP COLUMN condition_flags');
+		exec($reader, $lines, $result['incomplete']);
+		$result['log'] = (string) shell_exec('tail -n 5 ' . escapeshellarg($config['base_path'] . '/log/cacti.log'));
+
+		break;
+	case 'collector_sync':
+		include($config['base_path'] . '/plugins/pfs/tests/bin/collector-sync.php');
+
+		break;
 	case 'devices':
 		// One filesystem with a device the plugin creates, one mapped onto a
 		// device that already existed (REQ-LIFE-005).
